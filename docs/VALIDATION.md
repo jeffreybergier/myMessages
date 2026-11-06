@@ -142,3 +142,63 @@ earlier compatibility/bootstrap/font errors.
   launchd deployment, full replication/reconciliation, or public-network tests.
 - No cache encryption-at-rest, indefinite long-run memory test, or native leak
   instrumentation claim. C sanitizer and Clang analysis results are narrower.
+
+## Toolbar follow-up — ENIL comparison
+
+Captured ENIL's production Mac controllers from commit `2eed265` on both VMs
+using a separate preview entry point, bundle identifier and empty account. Sync
+startup was disabled and every application curl transfer was compiled to refuse
+network access. No real LINE account, session or credentials were loaded; ENIL
+and the Altivec engine were not modified.
+
+The myMessages toolbar now follows ENIL's compact native control treatment:
+
+- Momentary segmented buttons, with 14-point glyphs on 20-point canvases rather
+  than tightly cropped images expanded into the standard toolbar image slots.
+- Icon-only display; outline Cancel and Demo icons; native borders and tinting.
+- Window backing scale passed to the renderer, with a Tiger-safe 1x fallback.
+- Tooltips and labeled menu/overflow actions, plus per-segment busy validation.
+
+The comparison images contain native-size crops, not rescaled icons:
+
+```text
+build/tests/toolbar-comparison/x4-vm/toolbar-comparison.png
+build/tests/toolbar-comparison/x9-vm/toolbar-comparison.png
+```
+
+Each directory also contains `enil.png`, `mymessages-before.png` and
+`mymessages-after.png`. The final app screenshots were captured and inspected
+again under `build/tests/native/{x4-vm,x9-vm}-myMessages-toolbar-final/`.
+The updated app is staged at `~/Desktop/myMessages-toolbar-final/myMessages.app`
+on both VMs. Cropped reference/before/after images were also copied and
+checksum-verified in `adorable:~/Downloads/myMessages-toolbar-comparison/`.
+
+Validation for this Mac-only change:
+
+- Clean debug/release builds of ppc, i386, x86_64 and arm64; zero warnings.
+- Both Mac packages validated; portable tests and project checks passed.
+- Clang analysis of the app and toolbar harness: 28 reports per architecture,
+  x86_64 and arm64, zero diagnostics.
+- Native synthetic release-app smoke and screenshot inspection passed on both
+  VMs. The isolated toolbar harness also exercised actual mouse tracking,
+  Refresh/Cancel/Demo/Settings dispatch, disabled/busy states, menu actions,
+  logical canvas sizing at scale 1 and 2, and actions after window reopening.
+- No real Messages reads or mutations were needed for this follow-up. iPhone
+  code was unchanged and not rebuilt; actual Retina display quality and native
+  Objective-C leak instrumentation remain untested.
+
+Build/run the separate toolbar harness (it replaces main.m only in its own build
+root and never starts a network worker):
+
+```sh
+docker compose run --rm altivec \
+  'make macOS-debug BUILD_ROOT=build/tests/toolbar-check \
+    GROUP_ui_SOURCES="../../tests/toolbar_mac_test.m MMWindow.m MMSettings.m XPAppKit.m"'
+python3 -B tools/test_toolbar.py --host x4-vm \
+  --stage Desktop/myMessages-toolbar-test-your-run
+# Repeat with x9-vm; each stage must be fresh.
+```
+
+Final logs: `build/logs/toolbar-final-build.log`,
+`build/logs/toolbar-final-analysis.log`, and
+`build/tests/native/{x4-vm,x9-vm}-myMessages-toolbar-test-20261106-h/app.log`.

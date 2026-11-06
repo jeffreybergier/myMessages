@@ -30,6 +30,14 @@
 @interface NSApplication (XPAppKit)
 - (void)XP_setApplicationMenu:(NSMenu *)menu;
 @end
+@interface NSWindow (XPAppKit)
+/* Main-thread only; pre-HiDPI systems return 1.0. */
+- (CGFloat)XP_backingScaleFactor;
+@end
+@interface NSSegmentedControl (XPAppKit)
+/* Per-segment help on supported systems; retain a whole-control tooltip too. */
+- (void)XP_setToolTip:(NSString *)tip forSegment:(NSInteger)segment;
+@end
 @interface NSTextField (XPAppKit)
 + (NSTextField *)XP_label:(NSString *)text frame:(NSRect)frame;
 @end

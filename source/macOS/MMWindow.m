@@ -238,6 +238,8 @@
 
 @interface MMWindow (Private)
 - (void)changed:(NSNotification *)note;
+- (void)toolbarSegmentClicked:(NSSegmentedControl *)sender;
+- (void)cancel:(id)sender;
 @end
 
 @implementation MMWindow
@@ -264,7 +266,7 @@
   [[self window] setContentSize:NSMakeSize(920, 600)];
   [[self window] setMinSize:NSMakeSize(740, 480)]; [[self window] center];
   toolbar = [[NSToolbar alloc] initWithIdentifier:@"myMessages-main-toolbar"];
-  [toolbar setDelegate:self]; [toolbar setDisplayMode:NSToolbarDisplayModeIconAndLabel];
+  [toolbar setDelegate:self]; [toolbar setDisplayMode:NSToolbarDisplayModeIconOnly];
   [toolbar setAllowsUserCustomization:NO]; [[self window] setToolbar:toolbar];
   [toolbar release]; [self aiSetUnifiedToolbarStyle];
   [self changed:nil];
@@ -272,7 +274,8 @@
 - (NSArray *)toolbarDefaultItemIdentifiers:(NSToolbar *)toolbar;
 {
   (void)toolbar;
-  return [NSArray arrayWithObjects:@"refresh", @"cancel", NSToolbarFlexibleSpaceItemIdentifier, @"demo", @"settings", nil];
+  return [NSArray arrayWithObjects:@"sync", NSToolbarFlexibleSpaceItemIdentifier,
+    @"tools", nil];
 }
 - (NSArray *)toolbarAllowedItemIdentifiers:(NSToolbar *)toolbar;
 {
@@ -280,30 +283,92 @@
 }
 - (NSToolbarItem *)toolbar:(NSToolbar *)toolbar itemForItemIdentifier:(NSString *)identifier willBeInsertedIntoToolbar:(BOOL)insert;
 {
-  NSToolbarItem *item = [[[NSToolbarItem alloc] initWithItemIdentifier:identifier] autorelease];
-  AIFontAwesomeIcon icon = AIFAArrowsRotate;
-  NSString *label = @"Refresh";
-  SEL action = @selector(refresh:);
-  (void)toolbar; (void)insert;
-  if ([identifier isEqualToString:@"settings"]) { icon = AIFAGear; label = @"Settings"; action = @selector(showSettings:); }
-  if ([identifier isEqualToString:@"demo"]) { icon = AIFAComments; label = @"Offline Demo"; action = @selector(showDemo:); }
-  if ([identifier isEqualToString:@"cancel"]) { icon = AIFACircleXmark; label = @"Cancel Sync"; action = @selector(cancel:); }
-  [item setLabel:label]; [item setPaletteLabel:label]; [item setToolTip:label];
-  [item setTarget:self]; [item setAction:action];
-  [item setImage:[AIFontAwesome imageForIcon:icon pointSize:24 scale:1]];
+  BOOL sync = [identifier isEqualToString:@"sync"];
+  NSToolbarItem *item;
+  NSSegmentedControl *control;
+  NSMenuItem *representation;
+  NSMenu *menu;
+  NSString *label = sync ? @"Sync" : @"Tools";
+  NSString *first = sync ? @"Refresh" : @"Offline Demo";
+  NSString *second = sync ? @"Cancel Sync" : @"Settings…";
+  CGFloat scale = [[self window] XP_backingScaleFactor];
+  NSSize controlSize;
+  (void)toolbar;
+  if (!sync && ![identifier isEqualToString:@"tools"]) return nil;
+  item = [[[NSToolbarItem alloc] initWithItemIdentifier:identifier] autorelease];
+  control = [[[NSSegmentedControl alloc] initWithFrame:NSZeroRect] autorelease];
+  [control setSegmentCount:2];
+  [[control cell] setTrackingMode:NSSegmentSwitchTrackingMomentary];
+  /* Match ENIL's native controls: 14pt glyphs on a padded 20pt canvas.
+   * Never stretch a tightly cropped bitmap into NSToolbar's larger image slot. */
+  [control setImage:[AIFontAwesome imageForIcon:sync ? AIFAArrowsRotate : AIFAComments
+    style:sync ? AIFontAwesomeStyleSolid : AIFontAwesomeStyleRegular
+    iconSize:14.0 canvasSize:20.0 scale:scale] forSegment:0];
+  [control setImage:[AIFontAwesome imageForIcon:sync ? AIFACircleXmark : AIFAGear
+    style:sync ? AIFontAwesomeStyleRegular : AIFontAwesomeStyleSolid
+    iconSize:14.0 canvasSize:20.0 scale:scale] forSegment:1];
+  [control setToolTip:[NSString stringWithFormat:@"%@  |  %@", first, second]];
+  [control XP_setToolTip:first forSegment:0];
+  [control XP_setToolTip:second forSegment:1];
+  [control setTarget:self]; [control setAction:@selector(toolbarSegmentClicked:)];
+  [control sizeToFit];
+  controlSize = NSMakeSize(NSWidth([control frame]), NSHeight([control frame]));
+  [item setLabel:label]; [item setPaletteLabel:label]; [item setView:control];
+  [item setMinSize:controlSize]; [item setMaxSize:controlSize];
+  /* Overflow/text-only mode must dispatch ordinary actions, not a segmented
+   * control callback with an NSMenuItem sender. Labels remain available there. */
+  representation = [[[NSMenuItem alloc] initWithTitle:label action:NULL
+    keyEquivalent:@""] autorelease];
+  menu = [[[NSMenu alloc] initWithTitle:label] autorelease];
+  [[menu addItemWithTitle:first action:sync ? @selector(refresh:) : @selector(showDemo:)
+    keyEquivalent:@""] setTarget:self];
+  [[menu addItemWithTitle:second action:sync ? @selector(cancel:) : @selector(showSettings:)
+    keyEquivalent:@""] setTarget:self];
+  [representation setSubmenu:menu]; [item setMenuFormRepresentation:representation];
+  [control setEnabled:![store_ isBusy] forSegment:0];
+  [control setEnabled:sync ? [store_ isBusy] : ![store_ isBusy] forSegment:1];
+  if (insert) {
+    if (sync) {
+      [syncControl_ setTarget:nil]; [syncControl_ release];
+      syncControl_ = [control retain];
+    } else {
+      [toolsControl_ setTarget:nil]; [toolsControl_ release];
+      toolsControl_ = [control retain];
+    }
+  }
   return item;
 }
 - (BOOL)validateToolbarItem:(NSToolbarItem *)item;
 {
-  if ([[item itemIdentifier] isEqualToString:@"cancel"]) return [store_ isBusy];
-  if ([[item itemIdentifier] isEqualToString:@"refresh"]) return ![store_ isBusy];
+  /* Sync always has one available action; validate each segment separately. */
+  (void)item; return YES;
+}
+- (BOOL)validateMenuItem:(NSMenuItem *)item;
+{
+  if ([item action] == @selector(cancel:)) return [store_ isBusy];
   return ![store_ isBusy];
+}
+- (void)toolbarSegmentClicked:(NSSegmentedControl *)sender;
+{
+  NSInteger segment = [sender selectedSegment];
+  if (segment < 0 || segment >= [sender segmentCount]) return;
+  [sender setSelectedSegment:-1];
+  if (![sender isEnabledForSegment:segment]) return;
+  if (sender == syncControl_) {
+    if (segment == 0) [self refresh:sender]; else [self cancel:sender];
+  } else if (sender == toolsControl_) {
+    if (segment == 0) [self showDemo:sender]; else [self showSettings:sender];
+  }
 }
 - (void)changed:(NSNotification *)note;
 {
   (void)note;
   if (![self isWindowLoaded]) return;
   [[self window] setTitle:[NSString stringWithFormat:@"%@ — myMessages%@", [store_ selectedTitle], [store_ isDemo] ? @" (Demo)" : @""]];
+  [syncControl_ setEnabled:![store_ isBusy] forSegment:0];
+  [syncControl_ setEnabled:[store_ isBusy] forSegment:1];
+  [toolsControl_ setEnabled:![store_ isBusy] forSegment:0];
+  [toolsControl_ setEnabled:![store_ isBusy] forSegment:1];
   [[[self window] toolbar] validateVisibleItems];
 }
 - (void)showSettings:(id)sender;
@@ -328,6 +393,8 @@
 {
   [[NSNotificationCenter defaultCenter] removeObserver:self];
   if ([self isWindowLoaded]) [[[self window] toolbar] setDelegate:nil];
+  [syncControl_ setTarget:nil]; [toolsControl_ setTarget:nil];
+  [syncControl_ release]; [toolsControl_ release];
   [settings_ close]; [settings_ release]; [store_ release]; [super dealloc];
 }
 @end

@@ -11,7 +11,7 @@ The full messaging architecture in [DESIGN.md](DESIGN.md) remains a roadmap.
 ## What works
 
 - Native AppKit conversation sidebar, search, message bubbles, local drafts,
-  settings, refresh/cancel, and older/newer downloaded-history pages.
+  settings, compact native toolbar controls, and older/newer downloaded-history pages.
 - Equivalent phone-oriented UIKit screens, cross-built but not device-tested.
 - Local SQLite browsing without the server; network failures preserve the cache.
 - Automatic refresh every 20 seconds while active. Browsing older pages pauses
@@ -42,7 +42,7 @@ including names, messages, unread dots, Unicode examples, and attachment placeho
 The demo uses a separate cache and never contacts Messages.
 
 The final Mac test apps are also staged at
-`~/Desktop/myMessages-v01-final/myMessages.app` on `x4-vm` and `x9-vm`.
+`~/Desktop/myMessages-toolbar-final/myMessages.app` on `x4-vm` and `x9-vm`.
 Tests stop their apps afterward; these are not installed services.
 
 ## Connect to the host Mac
@@ -143,6 +143,8 @@ python3 -B tools/test_live_read.py --host x4-vm \
 | Go server | Race tests, formatting, vet, read-only access/smoke checks passed |
 
 See [validation details and local screenshot paths](docs/VALIDATION.md).
+ENIL/before/after toolbar comparisons are under
+`build/tests/toolbar-comparison/{x4-vm,x9-vm}/toolbar-comparison.png`.
 Compiler deployment floors are not claims of native compatibility on every OS.
 
 ## Deliberate v0.1 limitations

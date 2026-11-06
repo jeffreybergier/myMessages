@@ -10,6 +10,30 @@
   }
 }
 @end
+@implementation NSWindow (XPAppKit)
+- (CGFloat)XP_backingScaleFactor;
+{
+  SEL selector = @selector(backingScaleFactor);
+  if ([self respondsToSelector:selector]) {
+    CGFloat (*scale)(id, SEL) =
+      (CGFloat (*)(id, SEL))[self methodForSelector:selector];
+    CGFloat value = scale(self, selector);
+    if (value >= 1.0) return value;
+  }
+  return 1.0;
+}
+@end
+@implementation NSSegmentedControl (XPAppKit)
+- (void)XP_setToolTip:(NSString *)tip forSegment:(NSInteger)segment;
+{
+  SEL selector = @selector(setToolTip:forSegment:);
+  if ([self respondsToSelector:selector]) {
+    void (*setTip)(id, SEL, NSString *, NSInteger) =
+      (void (*)(id, SEL, NSString *, NSInteger))[self methodForSelector:selector];
+    setTip(self, selector, tip, segment);
+  }
+}
+@end
 @implementation NSTextField (XPAppKit)
 + (NSTextField *)XP_label:(NSString *)text frame:(NSRect)frame;
 {

@@ -56,3 +56,20 @@
   changes, or pushes. No iPhone/device or native i386/arm64 Mac validation.
 - Current scope/limitations are in README.md; detailed evidence/paths are in
   docs/VALIDATION.md. Full-system DESIGN.md remains explicitly prospective.
+
+## Toolbar refinement — November 6, 2026
+
+- Captured ENIL's production toolbar on both VMs with an empty, network-disabled
+  preview account. No ENIL or Altivec engine source changes.
+- Replaced oversized image-only toolbar items with ENIL-style native momentary
+  segmented controls, 14pt glyphs in 20pt canvases, outline variants and explicit
+  per-segment validation. Kept tooltip/menu labels and safe action dispatch.
+- Added isolated native button-tracking/validation/menu/window-reopen tests.
+  These use a fake model and never contact imsg. Native Retina appearance and
+  Objective-C leak instrumentation are not claimed by the sizing/lifecycle tests.
+- Clean Mac builds/packages and x86_64/arm64 app/harness Clang analysis passed
+  with zero warnings/diagnostics; both VM native runs and screenshot inspection
+  passed. iOS and the portable core were unchanged.
+- Before/ENIL/after images are in build/tests/toolbar-comparison and were copied
+  to adorable's Downloads/myMessages-toolbar-comparison directory. Test processes
+  created by this task were stopped; the pre-existing ENIL preview was untouched.
