@@ -1,4 +1,39 @@
-# First client implementation
+# Development log
+
+## Durable replication and guarded outboxes — November 6, 2026
+
+Implemented the requested sync/outbox foundations in the existing app structure.
+Client protocol, SQLite projection, staging, queueing, idempotent submission and
+explicit retry live in portable C; MMStore remains the designated Objective-C
+boundary. The Go server owns its normalized SQLite projection, identity mapping,
+transactional source/checkpoint/change log, snapshot retention, long polling,
+read-only watch adapter and durable send state machine.
+
+Real sending is independently disabled by default. All send tests used fake
+callers, including native C-to-Go integration through temporary SSH tunnels.
+No real imsg sends, reads marked, edits or deletions were performed. No engine,
+SDK, TCC, LaunchAgent or system application directory changes were made.
+
+Validation passed: Go race/vet/formatting; portable C and actual Go API integration;
+ASan/UBSan; all six debug/release slices; both modern analysis configurations;
+package/artifact checks with no warnings/diagnostics. Tiger PPC and Mavericks
+x86_64 passed native SQLite/outbox, networking, offline and synthetic UI checks.
+No iPhone was online; native iPhone coverage remains skipped.
+
+Final native stages:
+- `x4-vm:~/Desktop/myMessages-durable-verified-net-20261106`
+- `x9-vm:~/Desktop/myMessages-durable-verified-net-20261106`
+- `x4-vm:~/Desktop/myMessages-durable-complete-ui-20261106`
+- `x9-vm:~/Desktop/myMessages-durable-complete-ui-20261106`
+- Both VMs: `~/Desktop/myMessages-toolbar-test-durable-20261106`, including
+  stale-selection and cross-profile server-reset isolation regression checks.
+
+See `docs/DURABLE_SYNC.md` for migration precautions and explicit limits:
+operator-managed upstream generations, uncertain historic mutation coverage,
+quarantined draft recovery without a UI, and real send verification deferred to
+a joint owner-authorized session. Nothing was pushed or published.
+
+# First client implementation (historical)
 
 ## Scope and guardrails
 

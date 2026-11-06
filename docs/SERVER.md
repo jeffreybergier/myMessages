@@ -1,7 +1,10 @@
 # myMessages read-only server
 
-This document describes the server component. See the [client README](../README.md)
-and [DESIGN.md](../DESIGN.md) for the current app and proposed full system.
+This document records the original read-only server and its permission spike.
+The `/v1` API and default source-only launch mode retain those boundaries.
+For the opt-in normalized store, `/v2` replication API, and independently gated
+outbox, see [DURABLE_SYNC.md](DURABLE_SYNC.md). Real sending has not been tested.
+See the [client README](../README.md) and [DESIGN.md](../DESIGN.md) for scope.
 
 The **read-only server proof of concept** was implemented to
 answer one question: can a server read chats and history by launching the

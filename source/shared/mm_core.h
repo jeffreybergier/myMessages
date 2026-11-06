@@ -42,6 +42,26 @@ void mm_endpoint_key(const char *url, char output[65]);
 char *mm_http_get(const mm_connection *connection, const char *path,
                   mm_error *error);
 
+/* Portable durable replication/outbox. Caller serializes a store; worker
+ * connections may coexist with the facade's main-thread connection. Returned
+ * strings are owned and must be freed. No operation here marks Messages read. */
+char *mm_http_request(const mm_connection *connection, const char *path,
+                      const char *body, mm_error *error);
+int mm_replica_schema(mm_store *store, mm_error *error);
+char *mm_replica_identity(mm_store *store);
+int mm_replica_apply(mm_store *store, const char *json, int snapshot,
+                      mm_error *error);
+int mm_replica_sync(mm_store *store, const mm_connection *connection,
+                     mm_error *error);
+char *mm_outbox_enqueue(mm_store *store, long long chat_id, const char *text,
+                         mm_error *error);
+int mm_outbox_sync(mm_store *store, const mm_connection *connection,
+                    mm_error *error);
+char *mm_outbox_summary(mm_store *store);
+/* Explicit user-confirmed retry of the latest failed/unknown operation in this
+ * chat and generation. Creates a NEW UUID; may duplicate an unknown send. */
+int mm_outbox_retry(mm_store *store, long long chat_id, mm_error *error);
+
 mm_store *mm_store_open(const char *path, mm_error *error);
 void mm_store_close(mm_store *store);
 int mm_import_chats(mm_store *store, const char *json, mm_error *error);

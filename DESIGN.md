@@ -1,9 +1,11 @@
 # myMessages Design
 
-Status: full-system architecture proposal. A read-only v0.1 client/server
-milestone is implemented; see [README.md](README.md) for actual scope and
-[validation results](docs/VALIDATION.md). Sending, complete replication, HTTPS
-serving and per-device enrollment below are planned, not implemented.
+Status: architecture proposal with an implemented read-only v0.1 baseline and
+an unreleased durable-replication/outbox implementation. See
+[implementation contracts and limitations](docs/DURABLE_SYNC.md),
+[README.md](README.md), and [validation results](docs/VALIDATION.md).
+Real sending remains disabled by default and untested; complete upstream
+mutation coverage, HTTPS serving, and per-device enrollment are not established.
 
 ## Purpose
 

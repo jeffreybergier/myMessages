@@ -12,6 +12,10 @@
   exit(1); \
 } } while (0)
 
+@interface MMStore (MMReplicaTestPrivate)
+- (void)syncFinished:(NSDictionary *)result;
+@end
+
 @interface MMToolbarTestStore : MMStore {
   BOOL testBusy_;
   NSUInteger refreshes_, cancellations_, demos_;
@@ -19,6 +23,7 @@
 - (NSUInteger)refreshes;
 - (NSUInteger)cancellations;
 - (NSUInteger)demos;
+- (void)checkResetIsolation;
 @end
 @implementation MMToolbarTestStore
 - (BOOL)isBusy;
@@ -53,6 +58,27 @@
 - (NSUInteger)demos;
 {
   return demos_;
+}
+- (void)checkResetIsolation;
+{
+  NSDictionary *result;
+  NSNumber *selected;
+  CHECK([[self chatRows] count] > 0);
+  [self selectChat:[[self chatRows] objectAtIndex:0]];
+  selected = [[self selectedChatID] retain];
+  generation_++;
+  result = [NSDictionary dictionaryWithObjectsAndKeys:
+    [NSNumber numberWithUnsignedLong:(unsigned long)(generation_ - 1)], @"generation",
+    @"a different profile", @"path", [NSNumber numberWithBool:YES], @"identityChanged", nil];
+  [self performSelector:@selector(syncFinished:) withObject:result];
+  CHECK([[self selectedChatID] isEqual:selected]);
+  result = [NSDictionary dictionaryWithObjectsAndKeys:
+    [NSNumber numberWithUnsignedLong:(unsigned long)(generation_ - 1)], @"generation",
+    path_, @"path", [NSNumber numberWithBool:YES], @"identityChanged", nil];
+  [self performSelector:@selector(syncFinished:) withObject:result];
+  CHECK([[self selectedChatID] longLongValue] == 0);
+  CHECK([self chatRows] == nil);
+  [selected release];
 }
 @end
 
@@ -176,6 +202,7 @@ int main(void)
   CHECK([sync target] == controller && [tools target] == controller);
   clickSegment(sync, 0); clickSegment(sync, 1);
   CHECK([store refreshes] == 3 && [store cancellations] == 3);
+  [store checkResetIsolation];
   [store invalidate]; [controller close]; [controller release]; [store release];
   [events drain];
   report = [NSDictionary dictionaryWithObjectsAndKeys:
@@ -183,7 +210,8 @@ int main(void)
     [NSNumber numberWithBool:YES], @"busy_validation",
     [NSNumber numberWithBool:YES], @"actions_and_menu_fallback",
     [NSNumber numberWithBool:YES], @"scaled_canvas",
-    [NSNumber numberWithBool:YES], @"window_reopen", nil];
+    [NSNumber numberWithBool:YES], @"window_reopen",
+    [NSNumber numberWithBool:YES], @"reset_selection_isolation", nil];
   CHECK([report writeToFile:[directory stringByAppendingPathComponent:@"toolbar-smoke.plist"]
       atomically:YES]);
   puts("PASS: compact toolbar, actions, busy states, menu fallback, scaled canvas and window reopening");

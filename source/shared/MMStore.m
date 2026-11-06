@@ -3,6 +3,7 @@
 #import <AIKeychainStore.h>
 #import <AltivecCore.h>
 #include "mm_core.h"
+#include <string.h>
 
 NSString * const MMStoreDidChangeNotification = @"MMStoreDidChange";
 
@@ -247,6 +248,41 @@ NSString * const MMStoreDidChangeNotification = @"MMStoreDidChange";
   if (!local_ || !mm_save_draft(local_, [chatID_ longLongValue], [text UTF8String], &error)) return NO;
   return YES;
 }
+- (NSString *)outboxSummary;
+{
+  char *text = local_ ? mm_outbox_summary(local_) : NULL;
+  NSString *value = text ? [NSString stringWithUTF8String:text] : @"Outbox unavailable";
+  mm_free(text); return value;
+}
+- (BOOL)retryLastSend:(NSString **)outError;
+{
+  mm_error error;
+  if (!local_ || demo_ || busy_ || invalidated_) {
+    if (outError) *outError = @"Wait for sync to finish before retrying.";
+    return NO;
+  }
+  if (!mm_outbox_retry(local_, [chatID_ longLongValue], &error)) {
+    if (outError) *outError = [NSString stringWithUTF8String:error.message];
+    return NO;
+  }
+  [self publish]; [self refresh]; return YES;
+}
+- (BOOL)queueDraft:(NSString **)outError;
+{
+  mm_error error;
+  char *identifier;
+  if (!local_ || demo_ || busy_ || invalidated_) {
+    if (outError) *outError = @"Wait for sync to finish before queuing a message.";
+    return NO;
+  }
+  identifier = mm_outbox_enqueue(local_, [chatID_ longLongValue],
+    [[self draft] UTF8String], &error);
+  if (!identifier) {
+    if (outError) *outError = [NSString stringWithUTF8String:error.message];
+    return NO;
+  }
+  mm_free(identifier); [self publish]; [self refresh]; return YES;
+}
 - (void)cancelSync;
 {
   pending_ = NO; mm_cancel_set(cancel_, 1);
@@ -278,13 +314,22 @@ NSString * const MMStoreDidChangeNotification = @"MMStoreDidChange";
   mm_store *store = mm_store_open([[request objectForKey:@"path"] fileSystemRepresentation], &error);
   mm_connection connection;
   NSMutableDictionary *result = [NSMutableDictionary dictionaryWithObjectsAndKeys:
-    [request objectForKey:@"generation"], @"generation", nil];
-  BOOL ok = NO;
+    [request objectForKey:@"generation"], @"generation",
+    [request objectForKey:@"path"], @"path", nil];
+  BOOL ok = NO, reset = NO;
+  char *identity = store ? mm_replica_identity(store) : NULL;
   connection.url = [[request objectForKey:@"url"] UTF8String];
   connection.token = [[request objectForKey:@"token"] UTF8String];
   connection.ca_file = AltivecCoreCertPath(); connection.cancel = cancel_;
   if (store) ok = mm_sync(store, &connection, [[request objectForKey:@"chat"] longLongValue], &error) ? YES : NO;
   if (!ok) [result setObject:[NSString stringWithUTF8String:error.message] forKey:@"error"];
+  if (store) {
+    char *current = mm_replica_identity(store);
+    reset = identity && current && strcmp(identity, current);
+    if (reset) [result setObject:[NSNumber numberWithBool:YES] forKey:@"identityChanged"];
+    mm_free(current);
+  }
+  mm_free(identity);
   if (store) {
     mm_error renderError;
     char *rendered = mm_render(store, [[request objectForKey:@"chat"] longLongValue],
@@ -293,7 +338,7 @@ NSString * const MMStoreDidChangeNotification = @"MMStoreDidChange";
     if (rows) { [result setObject:rows forKey:@"rows"]; [rows release]; }
     if (rendered) {
       NSString *html = [NSString stringWithUTF8String:rendered];
-      if (html) [result setObject:html forKey:@"html"];
+      if (html && !reset) [result setObject:html forKey:@"html"];
       mm_free(rendered);
     } else if (![result objectForKey:@"error"]) {
       [result setObject:[NSString stringWithUTF8String:renderError.message] forKey:@"error"];
@@ -309,6 +354,17 @@ NSString * const MMStoreDidChangeNotification = @"MMStoreDidChange";
   NSString *html;
   if (invalidated_) return;
   busy_ = NO;
+  /* A selection/filter change must not hide a committed server reset. Drop
+   * old rows before publishing so observers cannot reselect a reused ID from
+   * the old snapshot. Results for another profile must never reset this one. */
+  if ([[result objectForKey:@"identityChanged"] boolValue] &&
+      [[result objectForKey:@"path"] isEqualToString:path_]) {
+    generation_++; messageOffset_ = 0;
+    [rows_ invalidatePages]; [rows_ release]; rows_ = nil;
+    [chatID_ release]; chatID_ = [[NSNumber numberWithInt:0] retain];
+    [title_ release]; title_ = [@"Choose a conversation" copy];
+    [self renderLocal]; [self publish]; [self refresh]; return;
+  }
   if ([[result objectForKey:@"generation"] unsignedLongValue] != (unsigned long)generation_) {
     [self refresh]; return;
   }

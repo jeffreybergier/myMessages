@@ -28,7 +28,7 @@
   [draft_ setText:[store_ draft]]; [[self view] addSubview:draft_];
   draftLabel_ = [[UILabel alloc] initWithFrame:CGRectZero];
   [draftLabel_ setFont:[UIFont systemFontOfSize:10]]; [draftLabel_ setTextColor:[UIColor grayColor]];
-  [draftLabel_ setText:@"LOCAL DRAFT — sending is not available in v0.1"];
+  [draftLabel_ setText:@"DRAFT — Queue stores locally until server sending is enabled"];
   [draftLabel_ setBackgroundColor:[UIColor clearColor]]; [[self view] addSubview:draftLabel_];
   status_ = [[UILabel alloc] initWithFrame:CGRectZero];
   [status_ setFont:[UIFont systemFontOfSize:10]]; [status_ setTextColor:[UIColor grayColor]];
@@ -36,7 +36,9 @@
   [[self view] addSubview:status_];
   [[self navigationItem] setRightBarButtonItems:[NSArray arrayWithObjects:
     [[UIBarButtonItem alloc] initWithTitle:@"Older" style:UIBarButtonItemStylePlain target:self action:@selector(more:)],
-    [[UIBarButtonItem alloc] initWithTitle:@"Newer" style:UIBarButtonItemStylePlain target:self action:@selector(newer:)], nil]];
+    [[UIBarButtonItem alloc] initWithTitle:@"Newer" style:UIBarButtonItemStylePlain target:self action:@selector(newer:)],
+    [[UIBarButtonItem alloc] initWithTitle:@"Queue" style:UIBarButtonItemStylePlain target:self action:@selector(queue:)],
+    [[UIBarButtonItem alloc] initWithTitle:@"Retry" style:UIBarButtonItemStylePlain target:self action:@selector(retry:)], nil]];
   [self changed:nil];
 }
 - (void)viewWillAppear:(BOOL)animated;
@@ -72,7 +74,10 @@
 {
   (void)note;
   if (![self isViewLoaded]) return;
-  [self setTitle:[store_ selectedTitle]]; [status_ setText:[store_ status]];
+  [self setTitle:[store_ selectedTitle]];
+  [status_ setText:[NSString stringWithFormat:@"%@ • %@", [store_ status], [store_ outboxSummary]]];
+  [[[[self navigationItem] rightBarButtonItems] objectAtIndex:2] setEnabled:![store_ isDemo] && ![store_ isBusy]];
+  [[[[self navigationItem] rightBarButtonItems] objectAtIndex:3] setEnabled:![store_ isDemo] && ![store_ isBusy]];
   [[[[self navigationItem] rightBarButtonItems] objectAtIndex:0] setEnabled:[store_ canShowMore]];
   [[[[self navigationItem] rightBarButtonItems] objectAtIndex:1] setEnabled:[store_ canShowNewer]];
   if (revision_ != [store_ transcriptRevision]) {
@@ -89,6 +94,30 @@
 {
   if (![store_ saveDraft:[view text]]) [status_ setText:@"Could not save the draft. Check disk space or shorten it."];
 }
+- (void)queue:(id)sender;
+{
+  (void)sender;
+  confirmation_ = [[UIAlertView alloc] initWithTitle:@"Queue iMessage?"
+    message:@"It will be sent when server sending is enabled. Queued messages survive restarts."
+    delegate:self cancelButtonTitle:@"Cancel" otherButtonTitles:@"Queue", nil];
+  [confirmation_ show];
+}
+- (void)retry:(id)sender;
+{
+  UIAlertView *alert = [[UIAlertView alloc] initWithTitle:@"Retry latest failed/unknown send?"
+    message:@"It may already have delivered. Retrying can send a duplicate. Sync first to get its latest status."
+    delegate:self cancelButtonTitle:@"Cancel" otherButtonTitles:@"Retry", nil];
+  (void)sender; confirmation_ = alert; [alert setTag:1]; [alert show];
+}
+- (void)alertView:(UIAlertView *)alert clickedButtonAtIndex:(NSInteger)index;
+{
+  if (index == 1) {
+    NSString *error = nil;
+    BOOL ok = [alert tag] == 1 ? [store_ retryLastSend:&error] : [store_ queueDraft:&error];
+    if (ok) [draft_ setText:[store_ draft]];
+    else [status_ setText:error];
+  }
+}
 - (void)more:(id)sender;
 {
   (void)sender; [[self view] endEditing:YES]; [store_ showMore];
@@ -100,6 +129,8 @@
 - (void)dealloc;
 {
   [[NSNotificationCenter defaultCenter] removeObserver:self];
+  [confirmation_ setDelegate:nil];
+  [confirmation_ dismissWithClickedButtonIndex:0 animated:NO];
   [web_ stopLoading]; [web_ setDelegate:nil]; [draft_ setDelegate:nil];
 }
 @end

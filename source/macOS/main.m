@@ -50,6 +50,22 @@
 {
   (void)note; [store_ invalidate];
 }
+- (void)retryLastSend:(id)sender;
+{
+  NSString *error = nil;
+  NSAlert *alert = [[[NSAlert alloc] init] autorelease];
+  (void)sender;
+  [alert setMessageText:@"Retry the latest failed or unknown send in this conversation?"];
+  [alert setInformativeText:@"An unknown send may already have been delivered. Retrying creates a new operation and may send a duplicate. Sync first to get its latest status."];
+  [alert addButtonWithTitle:@"Retry (may duplicate)"];
+  [alert addButtonWithTitle:@"Cancel"];
+  if ([alert runModal] != NSAlertFirstButtonReturn) return;
+  if (![store_ retryLastSend:&error]) {
+    alert = [[[NSAlert alloc] init] autorelease];
+    [alert setMessageText:@"Could not retry"]; [alert setInformativeText:error];
+    [alert addButtonWithTitle:@"OK"]; [alert runModal];
+  }
+}
 - (void)showSettings:(id)sender;
 {
   [window_ showSettings:sender];
@@ -97,6 +113,7 @@ int main(void)
   item = [menu addItemWithTitle:@"View" action:NULL keyEquivalent:@""]; [menu setSubmenu:view forItem:item];
   [[view addItemWithTitle:@"Refresh" action:@selector(refresh:) keyEquivalent:@"r"] setTarget:delegate];
   [[view addItemWithTitle:@"Offline Demo" action:@selector(showDemo:) keyEquivalent:@"d"] setTarget:delegate];
+  [[view addItemWithTitle:@"Retry Last Failed/Unknown Send…" action:@selector(retryLastSend:) keyEquivalent:@""] setTarget:delegate];
   [app setMainMenu:menu]; [application release]; [edit release]; [view release]; [menu release];
   [app setDelegate:delegate]; [app run]; [app setDelegate:nil]; [delegate release]; [pool drain];
   return 0;

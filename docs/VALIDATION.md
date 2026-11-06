@@ -1,4 +1,43 @@
-# v0.1.0 validation — November 6, 2026
+# Validation
+
+## Durable sync/outbox development — November 6, 2026
+
+All new send-path coverage used synthetic data and fake RPC callers. **No real
+imsg sends, read-state changes, edits, or deletions were performed.** The actual
+Messages ingestion/watch behavior and real send acknowledgments were not tested
+in this change; they remain separate, opt-in integration work.
+
+Passed:
+
+- Go race tests, gofmt and vet, including consistent snapshots during changes,
+  retention/expiry, failed-log rollback, source-ID mapping/conflicts, observed
+  unsend tombstones, long polling, watch cancellation, operation idempotence,
+  explicit refusal, uncertain outcomes, and accepted/interrupted-send restart.
+- Portable C unit and HTTP integration tests; ASan/UBSan with no findings.
+  The C client also ran against the actual Go HTTP/SQLite server with a fake-only
+  upstream, covering lost acceptance replies, restart/resubmit, status changes,
+  and explicit new-UUID retry.
+- Mac ppc/i386/x86_64/arm64 and iPhone armv7/arm64 debug/release cross-builds.
+- Both modern analysis architectures, Mac/iOS package validation and artifact
+  inspection. No compiler warnings or analyzer diagnostics were reported.
+- Native Tiger 10.4.11/PowerPC (`x4-vm`) and Mavericks 10.9.5/x86_64 (`x9-vm`):
+  replica/outbox SQLite harness; native C-to-Go HTTP integration through an owned
+  SSH tunnel; offline cache restart; synthetic UI drafts/filtering/close/reopen.
+  Synthetic screenshots were inspected on both VMs. The separate toolbar
+  harness also passed on both VMs, including stale-selection and cross-profile
+  reset isolation: a delayed result cannot preserve a reused conversation ID.
+
+No iPhone was online: **no native iPhone validation**. Cross-build/analysis
+results are not device-runtime evidence. Real sending remains disabled by
+default and requires a later joint session with the owner.
+
+Evidence stays untracked under `build/tests/durable-validation.log` and
+`build/tests/native/`. Reproduction commands are in `README.md` and the explicit
+`tools/test_native.py` / `tools/test_replica_native.py` runners. Native staging is
+restricted to fresh `~/Desktop/myMessages-...` directories; logs are retained.
+No changes were made to AltivecIntelligence or remote system application folders.
+
+## Original v0.1.0 validation — November 6, 2026
 
 These are observations from this checkout, not universal compatibility claims.
 The working host is macOS 15.7.3 / arm64 with `imsg` 0.17.0. The server was run

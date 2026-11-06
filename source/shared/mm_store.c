@@ -52,6 +52,7 @@ mm_store *mm_store_open(const char *path, mm_error *error)
     "CREATE INDEX IF NOT EXISTS messages_order ON messages(chat_id,created DESC,id DESC);"
     "CREATE TABLE IF NOT EXISTS drafts(chat_id INTEGER PRIMARY KEY,text TEXT NOT NULL);"
     "PRAGMA user_version=1;", error)) goto failed;
+  if (!mm_replica_schema(store, error)) goto failed;
   return store;
  failed:
   mm_error_set(error, 3, "Cannot open the local message cache.");
@@ -69,8 +70,8 @@ int mm_import_chats(mm_store *store, const char *json, mm_error *error)
   sqlite3_stmt *statement = NULL;
   int ok = 0, started = 0;
   if (!cJSON_IsArray(array) || cJSON_GetArraySize(array) > 1000) goto done;
-  if (!mm_sql(store, "BEGIN IMMEDIATE", error)) goto done;
-  started = 1;
+  started = sqlite3_get_autocommit(store->db);
+  if (started && !mm_sql(store, "BEGIN IMMEDIATE", error)) goto done;
   if (sqlite3_prepare_v2(store->db,
     "INSERT INTO chats(id,title,updated,unread) VALUES(?,?,?,?) "
     "ON CONFLICT(id) DO UPDATE SET title=excluded.title,updated=excluded.updated,unread=excluded.unread",
@@ -92,7 +93,7 @@ int mm_import_chats(mm_store *store, const char *json, mm_error *error)
     sqlite3_reset(statement); sqlite3_clear_bindings(statement);
   }
   sqlite3_finalize(statement); statement = NULL;
-  ok = mm_sql(store, "COMMIT", error);
+  ok = !started || mm_sql(store, "COMMIT", error);
  done:
   if (statement) sqlite3_finalize(statement);
   if (started && !ok) sqlite3_exec(store->db, "ROLLBACK", NULL, NULL, NULL);
@@ -121,8 +122,8 @@ int mm_import_messages(mm_store *store, long long chat_id, const char *json,
   if (chat_id <= 0 || !cJSON_IsArray(array) || cJSON_GetArraySize(array) > 1000) goto done;
   if (source_page && (!mm_json_id(root, "next_rowid", &next) || next < last ||
       !cJSON_IsBool(cJSON_GetObjectItemCaseSensitive(root, "has_more")))) goto done;
-  if (!mm_sql(store, "BEGIN IMMEDIATE", error)) goto done;
-  started = 1;
+  started = sqlite3_get_autocommit(store->db);
+  if (started && !mm_sql(store, "BEGIN IMMEDIATE", error)) goto done;
   if (sqlite3_prepare_v2(store->db,
     "INSERT INTO messages(chat_id,id,guid,sender,text,created,outgoing) VALUES(?,?,?,?,?,?,?) "
     "ON CONFLICT(chat_id,id) DO UPDATE SET guid=excluded.guid,sender=excluded.sender,"
@@ -153,7 +154,7 @@ int mm_import_messages(mm_store *store, long long chat_id, const char *json,
     if (sqlite3_step(statement) != SQLITE_DONE || sqlite3_changes(store->db) != 1) goto done;
     sqlite3_finalize(statement); statement = NULL;
   }
-  ok = mm_sql(store, "COMMIT", error);
+  ok = !started || mm_sql(store, "COMMIT", error);
  done:
   if (statement) sqlite3_finalize(statement);
   if (started && !ok) sqlite3_exec(store->db, "ROLLBACK", NULL, NULL, NULL);
@@ -218,6 +219,29 @@ int mm_sync(mm_store *store, const mm_connection *connection,
   char *json, path[192];
   cJSON *root;
   int ok, page;
+  json = mm_http_get(connection, "/v2/status", error);
+  if (json) {
+    int sending;
+    root = cJSON_ParseWithOpts(json, NULL, 1); free(json);
+    sending = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(root, "sending_enabled"));
+    cJSON_Delete(root);
+    if (!mm_replica_sync(store, connection, error)) return 0;
+    if (sending && !mm_outbox_sync(store, connection, error)) return 0;
+    return 1;
+  }
+  if (!error || error->code != 404) return 0;
+  {
+    sqlite3_stmt *query = NULL;
+    int legacy = 0;
+    if (sqlite3_prepare_v2(store->db, "SELECT count(*) FROM replica_meta WHERE key='generation' AND value!=''",
+        -1, &query, NULL) == SQLITE_OK && sqlite3_step(query) == SQLITE_ROW)
+      legacy = sqlite3_column_int(query, 0) == 0;
+    sqlite3_finalize(query);
+    if (!legacy) {
+      mm_error_set(error, 2, "This cache requires the durable sync server; refusing a legacy protocol downgrade.");
+      return 0;
+    }
+  }
   json = mm_http_get(connection, "/v1/status", error);
   if (!json) return 0;
   root = cJSON_ParseWithOpts(json, NULL, 1); free(json);

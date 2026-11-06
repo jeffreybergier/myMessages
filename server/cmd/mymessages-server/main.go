@@ -1,4 +1,5 @@
-// mymessages-server is a read-only, loopback-only permission proof of concept.
+// mymessages-server provides loopback-only source access and opt-in durable
+// replication. Real sending requires a separate explicit operator flag.
 package main
 
 import (
@@ -24,6 +25,7 @@ import (
 
 	"mymessages/server/internal/api"
 	"mymessages/server/internal/imsg"
+	"mymessages/server/internal/replica"
 )
 
 func main() {
@@ -40,6 +42,9 @@ func run(args []string, stdout, stderr io.Writer) error {
 	imsgPath := flags.String("imsg", "imsg", "installed imsg executable, invoked without a shell")
 	tokenPath := flags.String("token-file", "", "private file containing a 64-character hex bearer token")
 	initToken := flags.String("init-token", "", "create a new 0600 token file and exit; never overwrite")
+	storePath := flags.String("store", "", "private durable sync database (opt-in)")
+	sourceIdentity := flags.String("source-generation", "", "operator label for this exact upstream database instance")
+	enableSending := flags.Bool("enable-sending", false, "allow real iMessage dispatch; disabled by default")
 	check := flags.Bool("check", false, "test CLI read access without starting HTTP; print no messages")
 	timeout := flags.Duration("timeout", 10*time.Second, "deadline for a CLI operation, including queue wait")
 	if err := flags.Parse(args); err != nil {
@@ -68,7 +73,13 @@ func run(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return errors.New("imsg executable not found; install it or supply --imsg")
 	}
+	if *enableSending && (*storePath == "" || *check) {
+		return errors.New("sending requires --store and cannot be combined with --check")
+	}
 	client := imsg.New(path, "rpc")
+	if *enableSending {
+		client = imsg.NewSender(path, "rpc")
+	}
 	defer client.Close()
 	if *check {
 		return checkAccess(client, *timeout, stdout)
@@ -87,11 +98,60 @@ func run(args []string, stdout, stderr io.Writer) error {
 	defer listener.Close()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	var handler http.Handler = api.New(client, token, *timeout)
+	var store *replica.Store
+	var workerDone chan struct{}
+	if *storePath != "" {
+		store, err = replica.Open(*storePath, *sourceIdentity)
+		if err != nil {
+			return errors.New("cannot open durable store; check permissions and source generation")
+		}
+		workerDone = make(chan struct{})
+		go func() {
+			defer close(workerDone)
+			ticker := time.NewTicker(5 * time.Second)
+			defer ticker.Stop()
+			for {
+				work, cancel := context.WithTimeout(ctx, time.Minute)
+				_ = store.Ingest(work, client)
+				if *enableSending {
+					_ = store.DispatchOne(work, client)
+				}
+				_ = store.ReconcileSome(work, client)
+				_ = store.Prune(100000)
+				cancel()
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+				}
+			}
+		}()
+		watchDone := make(chan struct{})
+		go func() {
+			defer close(watchDone)
+			for {
+				cursor, _ := store.SourceCursor()
+				_ = imsg.Watch(ctx, []string{path, "rpc"}, cursor, func(raw json.RawMessage) error {
+					work, cancel := context.WithTimeout(ctx, *timeout)
+					defer cancel()
+					return store.Event(work, client, raw)
+				})
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(5 * time.Second):
+				}
+			}
+		}()
+		defer func() { stop(); <-workerDone; <-watchDone; store.Close() }()
+		handler = api.NewReplica(client, token, *timeout, store, *enableSending)
+	}
 	server := &http.Server{
-		Handler:           api.New(client, token, *timeout),
+		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       5 * time.Second,
-		WriteTimeout:      *timeout + 5*time.Second,
+		WriteTimeout:      *timeout + 15*time.Second,
 		IdleTimeout:       30 * time.Second,
 		MaxHeaderBytes:    8 * 1024,
 		BaseContext:       func(net.Listener) context.Context { return ctx },
@@ -99,7 +159,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 	}
 	result := make(chan error, 1)
 	go func() { result <- server.Serve(listener) }()
-	fmt.Fprintf(stderr, "myMessages read-only PoC listening on %s; CLI access only\n", listener.Addr())
+	fmt.Fprintf(stderr, "myMessages listening on %s; sending_enabled=%t; CLI access only\n", listener.Addr(), *enableSending)
 	select {
 	case err := <-result:
 		return err

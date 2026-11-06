@@ -37,7 +37,8 @@ def copy(source, target):
     subprocess.run(["scp", "-O", "-q", str(source), target], check=True, timeout=90)
 
 stage = shlex.quote(args.stage)
-for path in (product / "myMessages/myMessages.zip", product / "myMessages-check/myMessages-check"):
+for path in (product / "myMessages/myMessages.zip", product / "myMessages-check/myMessages-check",
+             product / "myMessages-replica-check/myMessages-replica-check"):
     if not path.is_file():
         raise SystemExit(f"Missing {path}; build the app and explicit myMessages-check target first.")
 launched = False
@@ -47,7 +48,10 @@ try:
     (output / "platform.txt").write_text(remote("sw_vers; uname -m").stdout)
     copy(product / "myMessages/myMessages.zip", f"{args.host}:{args.stage}/app.zip")
     copy(product / "myMessages-check/myMessages-check", f"{args.host}:{args.stage}/probe")
-    remote(f"cd {stage} && unzip -q app.zip && chmod +x probe && mkdir -m 700 cache")
+    copy(product / "myMessages-replica-check/myMessages-replica-check", f"{args.host}:{args.stage}/replica-check")
+    remote(f"cd {stage} && unzip -q app.zip && chmod +x probe replica-check && mkdir -m 700 cache")
+    replica = remote(f"cd {stage} && ./replica-check cache/replica.sqlite")
+    (output / "replica.txt").write_text(replica.stdout)
     probe = remote(f"cd {stage} && ./probe --db cache/probe.sqlite --seed myMessages.app/Contents/Resources/demo.json")
     report = json.loads(probe.stdout)
     assert report["chats"] == 6 and report["sample_cached_messages"] == 8

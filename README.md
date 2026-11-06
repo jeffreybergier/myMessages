@@ -1,18 +1,25 @@
 # myMessages
 
-An offline-first Messages reader for retro Macs and iPhones. A modern Mac runs
-Apple Messages and the read-only Go server; native clients download text into
-private local SQLite caches through `imsg rpc`.
+An offline-first Messages client for retro Macs and iPhones. A modern Mac runs
+Apple Messages and the Go server; native clients maintain private local SQLite
+caches through an adapter that accesses Messages only via `imsg rpc`.
 
-**v0.1.0 is deliberately read-only.** It includes local drafts, not a Send button.
+**This unreleased checkout adds opt-in durable sync and persistent outboxes to
+the original read-only v0.1.0 baseline. Sending remains disabled by default.**
 No real messages were sent, edited, deleted, or marked read during development.
-The full messaging architecture in [DESIGN.md](DESIGN.md) remains a roadmap.
+Send-path tests use synthetic upstreams; real sending must be verified later
+with the owner. See [durable sync and outbox details](docs/DURABLE_SYNC.md),
+including migration precautions, safe startup, and remaining upstream limits.
 
 ## What works
 
 - Native AppKit conversation sidebar, search, message bubbles, local drafts,
   settings, compact native toolbar controls, and older/newer downloaded-history pages.
 - Equivalent phone-oriented UIKit screens, cross-built but not device-tested.
+- Opt-in server-owned SQLite projection, stable identity mapping, transactional
+  change log, consistent paginated snapshots, long polling and resnapshot recovery.
+- Persistent client/server outboxes, idempotent acceptance, conservative unknown
+  outcomes, explicit warned retries, and a separate real-sending enable flag.
 - Local SQLite browsing without the server; network failures preserve the cache.
 - Automatic refresh every 20 seconds while active. Browsing older pages pauses
   automatic sync; returning to the latest page or Refresh resumes it.
@@ -110,10 +117,13 @@ Native synthetic tests use an explicit host and **fresh**, owned staging path:
 
 ```sh
 docker compose run --rm altivec \
-  'make -C source/macOS myMessages-check CONFIG=release'
+  'make -C source/macOS myMessages-check myMessages-replica-check myMessages-replica-net-check CONFIG=release'
 python3 -B tools/test_native.py --host x4-vm \
   --stage Desktop/myMessages-your-test-run --configuration release
 # Repeat with x9-vm. Add --settings for a settings-window screenshot.
+# Synthetic C/Go networking and outbox; never invokes real imsg:
+python3 -B tools/test_replica_native.py --host x4-vm \
+  --stage Desktop/myMessages-your-network-test
 ```
 
 Screenshots, logs, fixture caches, and native reports stay under ignored `build/`
@@ -147,22 +157,24 @@ ENIL/before/after toolbar comparisons are under
 `build/tests/toolbar-comparison/{x4-vm,x9-vm}/toolbar-comparison.png`.
 Compiler deployment floors are not claims of native compatibility on every OS.
 
-## Deliberate v0.1 limitations
+## Remaining limitations (including legacy v0.1 mode)
 
-- **No sending, outbox delivery, attachments/previews, typing, reactions UI,
-  read-receipt mutations, enrollment/revocation, or permanent server service.**
+- **No attachments/previews, typing, reactions UI, read-receipt mutations,
+  enrollment/revocation, or permanent server service.** Durable sync/outbox code
+  is now implemented behind the opt-in server mode, but real sending is untested.
 - The server has one token, not the planned independently revocable device tokens.
-- Sync downloads up to 100 recent conversations. For a selected conversation,
+- In legacy source-only mode, sync downloads up to 100 recent conversations. For a selected conversation,
   it seeds 100 recent messages and backfills at most four 100-message source
   pages per pass. Other conversations download when selected. A large archive
   therefore needs repeated active sync; this is not a complete-history guarantee.
 - Downloaded history is browsed in 100-message pages. Rendering and list page
   caches are bounded; oversized/malformed network data fails without discarding
   the existing cache. A transcript exceeding its HTML size budget is not rendered.
-- The upstream row-ID checkpoint is not the durable sync protocol in DESIGN.md.
-  Database replacement, historic deletions/edits, and server identity changes at
-  the same origin are not automatically reconciled. Do not reuse a cache against
-  a replaced upstream database without a deliberate reset/migration strategy.
+- The legacy upstream row-ID API is not the durable sync protocol. The new v2
+  mode separates source and replica checkpoints and detects server-generation
+  changes, but upstream replacement still requires explicit operator generation
+  management. Historical mutation coverage is not guaranteed. Read the migration
+  and recovery instructions before enabling v2 on an existing cache.
 - Timestamps are presented in UTC. Search filters conversations, not message text.
 - Cached text/drafts are private files, **not encrypted at rest**. Tokens use
   Keychain. No cache-retention/pruning or backup UI is implemented yet.

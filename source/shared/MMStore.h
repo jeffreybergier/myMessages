@@ -46,6 +46,12 @@ extern NSString * const MMStoreDidChangeNotification;
 - (BOOL)canShowMore;
 - (BOOL)canShowNewer;
 - (BOOL)saveDraft:(NSString *)text;
+/* Persist first, then schedule network work. Never sends from the UI thread.
+ * Demo and legacy source-only caches cannot enqueue. */
+- (BOOL)queueDraft:(NSString **)error;
+- (NSString *)outboxSummary;
+/* UI must first warn that an unknown outcome may already have delivered. */
+- (BOOL)retryLastSend:(NSString **)error;
 /* Settings writes are explicit. Never logs/stores the token in preferences.
  * A different origin has a different cache and Keychain item. */
 - (BOOL)configureURL:(NSString *)url token:(NSString *)token error:(NSString **)error;

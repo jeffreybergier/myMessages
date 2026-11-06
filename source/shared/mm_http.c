@@ -115,8 +115,8 @@ static int progress(void *context, curl_off_t a, curl_off_t b,
   (void)a; (void)b; (void)c; (void)d;
   return mm_cancelled(context);
 }
-char *mm_http_get(const mm_connection *connection, const char *path,
-                  mm_error *error)
+char *mm_http_request(const mm_connection *connection, const char *path,
+                      const char *body, mm_error *error)
 {
   CURL *curl;
   CURLcode result;
@@ -139,6 +139,15 @@ char *mm_http_get(const mm_connection *connection, const char *path,
   snprintf(auth, sizeof(auth), "Authorization: Bearer %s", connection->token);
   headers = curl_slist_append(NULL, auth);
   if (!headers) { curl_easy_cleanup(curl); mm_error_set(error, 1, "Not enough memory."); return NULL; }
+  if (body) {
+    struct curl_slist *next = curl_slist_append(headers,
+      "Content-Type: application/json");
+    if (!next) { curl_slist_free_all(headers); curl_easy_cleanup(curl);
+      mm_error_set(error, 1, "Not enough memory."); return NULL; }
+    headers = next;
+    curl_easy_setopt(curl, CURLOPT_POSTFIELDS, body);
+    curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE, (long)strlen(body));
+  }
   curl_easy_setopt(curl, CURLOPT_URL, url);
   curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
   curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, receive_data);
@@ -167,7 +176,12 @@ char *mm_http_get(const mm_connection *connection, const char *path,
     else if (status == 503) message = "The server cannot access Messages in its current launch context.";
     else if (result == CURLE_PEER_FAILED_VERIFICATION) message = "The server certificate could not be verified.";
     else if (status >= 300 && status < 400) message = "Server redirects are not allowed. Check the configured origin.";
-    mm_error_set(error, 2, message); free(buffer.data); return NULL;
+    mm_error_set(error, status ? (int)status : 2, message); free(buffer.data); return NULL;
   }
   return buffer.data;
+}
+char *mm_http_get(const mm_connection *connection, const char *path,
+                  mm_error *error)
+{
+  return mm_http_request(connection, path, NULL, error);
 }

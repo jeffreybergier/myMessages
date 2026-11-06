@@ -22,7 +22,20 @@ var (
 // RPCError deliberately excludes upstream error text, which can contain paths
 // or message content. Callers can use Code without logging private data.
 type RPCError struct {
-	Code int `json:"code"`
+	Code int             `json:"code"`
+	Data json.RawMessage `json:"data"`
+}
+
+// NotStarted accepts only explicit upstream evidence, never transport failure.
+func (e *RPCError) NotStarted() bool {
+	if e.Code == -32602 || e.Code == -32601 {
+		return true
+	}
+	var data struct {
+		Disposition string `json:"disposition"`
+		RetrySafe   bool   `json:"retry_safe"`
+	}
+	return json.Unmarshal(e.Data, &data) == nil && data.RetrySafe && data.Disposition == "not_started"
 }
 
 func (e *RPCError) Error() string { return fmt.Sprintf("imsg RPC error %d", e.Code) }
@@ -36,6 +49,7 @@ type Client struct {
 	process *process
 	nextID  uint64
 	closed  bool
+	sending bool
 }
 
 type process struct {
@@ -53,19 +67,28 @@ func New(command ...string) *Client {
 	return &Client{command: append([]string(nil), command...), gate: make(chan struct{}, 1)}
 }
 
+// NewSender is only used after an explicit operator opt-in. The default New
+// client cannot send even if an HTTP routing bug attempts to invoke it.
+func NewSender(command ...string) *Client {
+	c := New(command...)
+	c.sending = true
+	return c
+}
+
 func allowed(method string) bool {
 	switch method {
-	case "initialize", "chats.list", "messages.history", "messages.after":
+	case "initialize", "chats.list", "chats.get", "messages.history", "messages.after", "message.send_status":
 		return true
 	default:
 		return false
 	}
 }
 
-// Call invokes only the PoC's allowlisted read-only methods. Returned JSON is
-// owned by the caller. Notifications are ignored; this PoC never subscribes.
+// Call invokes allowlisted reads and, only for NewSender clients, text send.
+// Returned JSON is caller-owned. This request/reply transport ignores
+// notifications; Watch owns its separate read-only subscription process.
 func (c *Client) Call(ctx context.Context, method string, params any) (json.RawMessage, error) {
-	if !allowed(method) {
+	if !allowed(method) && !(c.sending && method == "send") {
 		return nil, ErrMethod
 	}
 	select {

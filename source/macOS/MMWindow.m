@@ -139,7 +139,7 @@
   NSTextField *status_;
   NSTextView *draft_;
   NSScrollView *draftScroll_;
-  NSButton *more_, *newer_;
+  NSButton *more_, *newer_, *send_;
   NSNumber *shownChat_;
   NSUInteger revision_;
   BOOL settingDraft_;
@@ -179,7 +179,7 @@
   [[draft_ textContainer] setWidthTracksTextView:YES];
   [draft_ setDelegate:self]; [draftScroll_ setDocumentView:draft_]; [[self view] addSubview:draftScroll_];
   {
-    NSTextField *label = [NSTextField XP_label:@"LOCAL DRAFT — sending is not available in v0.1" frame:NSMakeRect(12, 29, 480, 16)];
+    NSTextField *label = [NSTextField XP_label:@"DRAFT — Queue persists locally; server sending must be enabled" frame:NSMakeRect(12, 29, 480, 16)];
     [label setFont:[NSFont systemFontOfSize:10]]; [label setTextColor:[NSColor grayColor]];
     [label setAutoresizingMask:NSViewWidthSizable | NSViewMaxYMargin]; [[self view] addSubview:label];
   }
@@ -187,6 +187,9 @@
   [more_ setAutoresizingMask:NSViewMinXMargin | NSViewMaxYMargin]; [[self view] addSubview:more_];
   newer_ = [[NSButton XP_button:@"Newer" frame:NSZeroRect target:self action:@selector(newer:)] retain];
   [newer_ setAutoresizingMask:NSViewMinXMargin | NSViewMaxYMargin]; [[self view] addSubview:newer_];
+  send_ = [[NSButton XP_button:@"Queue" frame:NSZeroRect target:self action:@selector(queue:)] retain];
+  [send_ setAutoresizingMask:NSViewMinXMargin | NSViewMaxYMargin];
+  [[self view] addSubview:send_];
   [self viewDidLayout]; [self changed:nil];
 }
 - (void)viewDidLayout;
@@ -197,13 +200,16 @@
   [draftScroll_ setFrame:NSMakeRect(12, 48, MAX(80, NSWidth(bounds) - 130), 44)];
   [more_ setFrame:NSMakeRect(NSWidth(bounds) - 112, 70, 104, 28)];
   [newer_ setFrame:NSMakeRect(NSWidth(bounds) - 112, 43, 104, 28)];
+  [send_ setFrame:NSMakeRect(NSWidth(bounds) - 112, 18, 104, 28)];
   [status_ setFrame:NSMakeRect(12, 7, MAX(0, NSWidth(bounds) - 24), 18)];
 }
 - (void)changed:(NSNotification *)note;
 {
   (void)note;
   if (!status_) return;
-  [status_ setStringValue:[store_ status]]; [status_ setToolTip:[store_ status]];
+  NSString *status = [NSString stringWithFormat:@"%@ • %@", [store_ status], [store_ outboxSummary]];
+  [status_ setStringValue:status]; [status_ setToolTip:status];
+  [send_ setEnabled:![store_ isDemo] && ![store_ isBusy]];
   [draft_ setEditable:[[store_ selectedChatID] longLongValue] > 0];
   [more_ setEnabled:[store_ canShowMore]]; [newer_ setEnabled:[store_ canShowNewer]];
   if (![shownChat_ isEqual:[store_ selectedChatID]]) {
@@ -213,6 +219,21 @@
   if (revision_ != [store_ transcriptRevision]) {
     revision_ = [store_ transcriptRevision]; [self reloadContent];
   }
+}
+- (void)queue:(id)sender;
+{
+  NSString *error = nil;
+  NSAlert *alert = [[[NSAlert alloc] init] autorelease];
+  (void)sender;
+  [alert setMessageText:@"Queue iMessage?"];
+  [alert setInformativeText:@"This message will be sent when the server enables sending. Queued messages survive app restarts."];
+  [alert addButtonWithTitle:@"Queue"]; [alert addButtonWithTitle:@"Cancel"];
+  if ([alert runModal] != NSAlertFirstButtonReturn) return;
+  if (![store_ queueDraft:&error]) {
+    alert = [[[NSAlert alloc] init] autorelease];
+    [alert setMessageText:@"Could not queue"]; [alert setInformativeText:error];
+    [alert addButtonWithTitle:@"OK"]; [alert runModal];
+  } else { settingDraft_ = YES; [draft_ setString:[store_ draft]]; settingDraft_ = NO; }
 }
 - (void)textDidChange:(NSNotification *)note;
 {
@@ -232,7 +253,7 @@
 {
   [[NSNotificationCenter defaultCenter] removeObserver:self];
   [draft_ setDelegate:nil]; [draft_ release]; [draftScroll_ release];
-  [status_ release]; [more_ release]; [newer_ release]; [shownChat_ release]; [store_ release]; [super dealloc];
+  [status_ release]; [more_ release]; [newer_ release]; [send_ release]; [shownChat_ release]; [store_ release]; [super dealloc];
 }
 @end
 

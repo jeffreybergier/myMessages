@@ -55,6 +55,9 @@ func TestHelperProcess(t *testing.T) {
 		}
 		_ = encoder.Encode(map[string]any{"jsonrpc": "2.0", "id": req.ID,
 			"result": map[string]any{"pid": os.Getpid(), "method": req.Method}})
+		if req.Method == "watch.subscribe" {
+			_ = encoder.Encode(map[string]any{"jsonrpc": "2.0", "method": "message", "params": map[string]any{"message": map[string]any{"id": 1, "chat_id": 1, "text": "synthetic"}}})
+		}
 		if req.Params["behavior"] == "exit-after-response" {
 			os.Exit(0)
 		}

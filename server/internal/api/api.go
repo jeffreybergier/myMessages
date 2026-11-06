@@ -1,4 +1,5 @@
-// Package api exposes a deliberately small, read-only HTTP surface over imsg.
+// Package api exposes authenticated read-only source access and an optional
+// durable replication/outbox API. Operation acceptance never dispatches inline.
 package api
 
 import (
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"mymessages/server/internal/imsg"
+	"mymessages/server/internal/replica"
 )
 
 type Caller interface {
@@ -24,12 +26,14 @@ type Handler struct {
 	client  Caller
 	token   [sha256.Size]byte
 	timeout time.Duration
+	store   *replica.Store
+	sending bool
 }
 
 // New stores only a token digest. The token must already have been validated by
 // the service's configuration loader. Every route requires authentication.
 func New(client Caller, token string, timeout time.Duration) *Handler {
-	return &Handler{client, sha256.Sum256([]byte(token)), timeout}
+	return &Handler{client: client, token: sha256.Sum256([]byte(token)), timeout: timeout}
 }
 
 // Status is intentionally redacted: no database paths, accounts, or upstream
@@ -80,6 +84,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// CORS headers or accept a browser Origin in this local-only PoC.
 	if r.Header.Get("Origin") != "" {
 		fail(w, http.StatusForbidden, "browser_origin_not_allowed")
+		return
+	}
+	if strings.HasPrefix(r.URL.Path, "/v2/") && h.store != nil {
+		h.serveReplica(w, r)
 		return
 	}
 	if r.Method != http.MethodGet {

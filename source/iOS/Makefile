@@ -5,7 +5,7 @@ PROJECT_ROOT := $(abspath $(dir $(firstword $(MAKEFILE_LIST)))/../..)
 PRODUCTS = myMessages
 myMessages_TYPE = app
 myMessages_GROUPS = core bridge ui
-GROUP_core_SOURCES = ../shared/mm_http.c ../shared/mm_store.c ../shared/mm_render.c
+GROUP_core_SOURCES = ../shared/mm_http.c ../shared/mm_store.c ../shared/mm_render.c ../shared/mm_replica.c ../shared/mm_delta.c ../shared/mm_outbox_retry.c
 GROUP_core_CFLAGS = -std=gnu99
 GROUP_bridge_SOURCES = ../shared/MMStore.m ../shared/MMRows.m ../shared/XPFoundation.m
 GROUP_ui_SOURCES = main.m AppDelegate.m UI/MainViewController.m UI/ConversationViewController.m UI/SettingsViewController.m
