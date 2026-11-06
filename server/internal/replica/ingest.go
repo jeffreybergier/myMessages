@@ -52,7 +52,12 @@ func decodeRecords(raw json.RawMessage, kind, field string) ([]Record, error) {
 // Ingest performs bounded global catch-up and recent-history reconciliation.
 // Repeated passes import the archive without tying progress to selected chats.
 // No caller can make this method mutate Messages.
-func (s *Store) Ingest(ctx context.Context, client Caller) error {
+func (s *Store) Ingest(ctx context.Context, client Caller) (result error) {
+	defer func() {
+		if e := s.recordHealth(result); result == nil {
+			result = e
+		}
+	}()
 	raw, err := client.Call(ctx, "chats.list", map[string]any{"limit": 100})
 	if err != nil {
 		return err
@@ -68,7 +73,7 @@ func (s *Store) Ingest(ctx context.Context, client Caller) error {
 	if err != nil {
 		return err
 	}
-	raw, err = client.Call(ctx, "messages.after", map[string]any{"since_rowid": before, "limit": 100, "attachments": false})
+	raw, err = client.Call(ctx, "messages.after", map[string]any{"since_rowid": before, "limit": 100, "attachments": true})
 	if err != nil {
 		return err
 	}
@@ -115,6 +120,17 @@ func (s *Store) Ingest(ctx context.Context, client Caller) error {
 	if err = s.importSource(records, before, *page.Next); err != nil {
 		return err
 	}
+	// This describes an observed append scan, never complete mutation coverage.
+	scan := "caught_up"
+	if *page.More {
+		scan = "catching_up"
+	}
+	s.mu.Lock()
+	_, err = s.db.Exec("INSERT OR REPLACE INTO meta VALUES('scan',?)", scan)
+	s.mu.Unlock()
+	if err != nil {
+		return err
+	}
 	// Rotate recent reconciliation across known chats; bounded per pass. This
 	// catches visible recent edits, but does not claim historic mutation coverage.
 	if len(chats) > 0 {
@@ -136,7 +152,7 @@ func (s *Store) Ingest(ctx context.Context, client Caller) error {
 			if detail.Key != chat.Key {
 				return ErrInvalid
 			}
-			raw, err = client.Call(ctx, "messages.history", map[string]any{"chat_id": id, "limit": 100, "attachments": false})
+			raw, err = client.Call(ctx, "messages.history", map[string]any{"chat_id": id, "limit": 100, "attachments": true})
 			if err != nil {
 				return err
 			}

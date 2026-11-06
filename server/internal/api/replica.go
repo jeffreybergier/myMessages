@@ -36,6 +36,8 @@ func (h *Handler) serveReplica(w http.ResponseWriter, r *http.Request) {
 			fail(w, 410, "snapshot_required")
 		case errors.Is(err, replica.ErrConflict):
 			fail(w, 409, "identity_conflict")
+		case errors.Is(err, replica.ErrMediaUnavailable):
+			fail(w, 404, "attachment_bytes_unavailable")
 		case errors.Is(err, replica.ErrInvalid):
 			fail(w, 400, "invalid_record")
 		case errors.Is(err, sql.ErrNoRows):
@@ -53,7 +55,7 @@ func (h *Handler) serveReplica(w http.ResponseWriter, r *http.Request) {
 			fail(w, 400, "invalid_query")
 			return
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, 32768)
+		r.Body = http.MaxBytesReader(w, r.Body, 131072)
 		dec := json.NewDecoder(r.Body)
 		dec.DisallowUnknownFields()
 		var request struct {
@@ -89,7 +91,12 @@ func (h *Handler) serveReplica(w http.ResponseWriter, r *http.Request) {
 			fail(w, 400, "invalid_query")
 			return
 		}
-		respond(w, 200, map[string]any{"generation": h.store.Generation(), "sending_enabled": h.sending, "protocol": 2})
+		health, err := h.store.Health()
+		if err != nil {
+			reply(nil, err)
+			return
+		}
+		respond(w, 200, map[string]any{"generation": h.store.Generation(), "sending_enabled": h.sending, "protocol": 2, "upstream": health})
 	case "/v2/snapshot":
 		if !only(q, "token", "offset") {
 			fail(w, 400, "invalid_query")
@@ -127,6 +134,27 @@ func (h *Handler) serveReplica(w http.ResponseWriter, r *http.Request) {
 		b, err := h.store.Wait(ctx, q.Get("generation"), cursor)
 		reply(b, err)
 	default:
+		if strings.HasPrefix(r.URL.Path, "/v2/media/") && only(q) {
+			parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/v2/media/"), "/")
+			if len(parts) != 2 {
+				fail(w, 400, "invalid_media_id")
+				return
+			}
+			data, err := h.store.Media(parts[0], parts[1])
+			if err != nil {
+				reply(nil, err)
+				return
+			}
+			w.Header().Set("Content-Type", "application/octet-stream")
+			w.Header().Set("Content-Disposition", "attachment; filename=attachment.bin")
+			if parts[1] == "preview" {
+				w.Header().Set("Content-Type", "image/jpeg")
+				w.Header().Set("Content-Disposition", "inline; filename=preview.jpg")
+			}
+			w.WriteHeader(200)
+			_, _ = w.Write(data)
+			return
+		}
 		if strings.HasPrefix(r.URL.Path, "/v2/operations/") && only(q) {
 			o, err := h.store.Operation(strings.TrimPrefix(r.URL.Path, "/v2/operations/"))
 			reply(o, err)

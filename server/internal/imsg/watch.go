@@ -17,7 +17,7 @@ func Watch(ctx context.Context, command []string, since int64, receive func(json
 	}
 	c := &Client{process: p}
 	defer c.reset()
-	request, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "watch.subscribe", "params": map[string]any{"since_rowid": since, "attachments": false, "buffer_limit": 256}})
+	request, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "watch.subscribe", "params": map[string]any{"since_rowid": since, "attachments": true, "buffer_limit": 256}})
 	written := make(chan error, 1)
 	go func() { _, e := p.stdin.Write(append(request, '\n')); written <- e }()
 	select {

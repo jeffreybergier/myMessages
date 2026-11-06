@@ -76,6 +76,10 @@ func translate(tx *sql.Tx, r Record) (Record, error) {
 	} else {
 		return r, ErrInvalid
 	}
+	m, err = richRecord(tx, r.Kind, r.Key, m)
+	if err != nil {
+		return r, err
+	}
 	r.Data, err = json.Marshal(m)
 	return r, err
 }

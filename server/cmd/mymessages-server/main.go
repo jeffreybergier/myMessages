@@ -132,11 +132,16 @@ func run(args []string, stdout, stderr io.Writer) error {
 			defer close(watchDone)
 			for {
 				cursor, _ := store.SourceCursor()
-				_ = imsg.Watch(ctx, []string{path, "rpc"}, cursor, func(raw json.RawMessage) error {
+				watchErr := imsg.Watch(ctx, []string{path, "rpc"}, cursor, func(raw json.RawMessage) error {
 					work, cancel := context.WithTimeout(ctx, *timeout)
 					defer cancel()
-					return store.Event(work, client, raw)
+					err := store.Event(work, client, raw)
+					if err == nil {
+						store.WatchReceived()
+					}
+					return err
 				})
+				store.WatchFailed(watchErr)
 				select {
 				case <-ctx.Done():
 					return

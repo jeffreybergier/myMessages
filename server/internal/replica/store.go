@@ -32,6 +32,7 @@ type Store struct {
 	changed         chan struct{}
 	reconcile       int
 	operationCursor int64
+	health          Health
 }
 
 type Record struct {
@@ -96,6 +97,9 @@ func Open(path, sourceIdentity string) (*Store, error) {
 	s := &Store{db: db, changed: make(chan struct{})}
 	_, err = db.Exec(`PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;
  CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY,value TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS media_links(id TEXT PRIMARY KEY,message_key TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS media_blobs(id TEXT,variant TEXT,data BLOB NOT NULL,accessed INTEGER,PRIMARY KEY(id,variant));
+ INSERT OR IGNORE INTO meta VALUES('media_budget','268435456');
  CREATE TABLE IF NOT EXISTS records(kind TEXT,key TEXT,data TEXT NOT NULL,PRIMARY KEY(kind,key));
  CREATE TABLE IF NOT EXISTS tombstones(kind TEXT,key TEXT,PRIMARY KEY(kind,key));
  CREATE TABLE IF NOT EXISTS changes(seq INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT,key TEXT,deleted INTEGER,data TEXT NOT NULL);
@@ -123,6 +127,15 @@ func Open(path, sourceIdentity string) (*Store, error) {
 		err = db.QueryRow("SELECT value FROM meta WHERE key='generation'").Scan(&s.generation)
 	}
 	if err == nil {
+		err = s.migrateRichRecords()
+	}
+	if err == nil {
+		var saved string
+		if e := db.QueryRow("SELECT value FROM meta WHERE key='health'").Scan(&saved); e == nil {
+			_ = json.Unmarshal([]byte(saved), &s.health)
+		}
+		s.health.State = "starting"
+		s.health.Error = ""
 		err = s.recoverDispatches()
 	}
 	if err != nil {
@@ -163,6 +176,12 @@ func put(tx *sql.Tx, r Record) error {
 	}
 	if r.Kind == "message" {
 		if r.Deleted {
+			if _, err := tx.Exec("DELETE FROM media_blobs WHERE id IN (SELECT id FROM media_links WHERE message_key=?)", r.Key); err != nil {
+				return err
+			}
+			if _, err := tx.Exec("DELETE FROM media_links WHERE message_key=?", r.Key); err != nil {
+				return err
+			}
 			if _, err := tx.Exec("INSERT OR IGNORE INTO tombstones VALUES(?,?)", r.Kind, r.Key); err != nil {
 				return err
 			}

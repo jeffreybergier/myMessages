@@ -56,6 +56,13 @@ func TestReplicaRoutesAndSendingGate(t *testing.T) {
 	if code := post(body + ` {}`); code != 400 {
 		t.Fatal(code)
 	}
+	mediaURL := "/v2/media/" + strings.Repeat("a", 64) + "/original"
+	if w := request(disabled, "GET", mediaURL, ""); w.Code != 401 {
+		t.Fatal("media lacks authorization", w.Code)
+	}
+	if w := request(disabled, "GET", mediaURL, testToken); w.Code != 404 {
+		t.Fatal("unavailable media", w.Code)
+	}
 	if fake.calls != 0 {
 		t.Fatal("HTTP submission must not dispatch upstream")
 	}
