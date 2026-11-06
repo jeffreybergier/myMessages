@@ -22,7 +22,7 @@
   token_ = [[NSSecureTextField alloc] initWithFrame:NSMakeRect(24, 181, 472, 26)];
   [token_ setStringValue:[store_ token]]; [view addSubview:token_];
   [view addSubview:[NSTextField XP_label:
-    @"Use HTTPS, or a loopback address forwarded over SSH. The token is stored in Keychain. Downloaded text is stored privately on this device.\n\nThis first version is read-only. Opening a chat does not mark it read in Apple Messages."
+    @"Use HTTPS, or a loopback address forwarded over SSH. The token is stored in Keychain. Downloaded text is stored privately on this device.\n\nQueue stores messages locally; dispatch requires server opt-in. Local read positions never change Apple read receipts. Manage drafts, outbox and cached media from View → Outbox, Recovery & Storage."
     frame:NSMakeRect(24, 75, 472, 92)]];
   error_ = [[NSTextField XP_label:@"" frame:NSMakeRect(24, 48, 472, 32)] retain];
   [error_ setTextColor:[NSColor redColor]]; [error_ setFont:[NSFont systemFontOfSize:11]];

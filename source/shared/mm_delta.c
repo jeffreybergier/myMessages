@@ -32,6 +32,10 @@ int mm_project_change(mm_store *s, const cJSON *r, mm_error *e)
   if (deleted) {
     if (!strcmp(kind, "message")) {
       if (sscanf(key, "%lld:%lld%c", &chat, &id, &tail) != 2 || chat <= 0 || id <= 0) return 0;
+      if (sqlite3_prepare_v2(s->db,"DELETE FROM local_media WHERE chat_id=? AND message_id=?",-1,&q,NULL)!=SQLITE_OK) return 0;
+      sqlite3_bind_int64(q,1,chat); sqlite3_bind_int64(q,2,id);
+      ok=sqlite3_step(q)==SQLITE_DONE; sqlite3_finalize(q);q=NULL;if (!ok) return 0;
+      if (sscanf(key, "%lld:%lld%c", &chat, &id, &tail) != 2 || chat <= 0 || id <= 0) return 0;
       if (sqlite3_prepare_v2(s->db, "DELETE FROM messages WHERE chat_id=? AND id=?",
           -1, &q, NULL) != SQLITE_OK) return 0;
       sqlite3_bind_int64(q, 1, chat); sqlite3_bind_int64(q, 2, id);
@@ -60,7 +64,7 @@ int mm_project_change(mm_store *s, const cJSON *r, mm_error *e)
     json = cJSON_PrintUnformatted(envelope);
     if (json) {
       if (!strcmp(kind,"chat")) ok = mm_import_chats(s, json, e);
-      else if (mm_json_id(data, "chat_id", &chat)) ok = mm_import_messages(s, chat, json, 0, e);
+      else if (mm_json_id(data, "chat_id", &chat)) ok = mm_import_messages(s, chat, json, 0, e) && mm_media_project(s, data, e);
     }
     cJSON_free(json); cJSON_Delete(envelope); return ok;
   }

@@ -5,10 +5,10 @@ PROJECT_ROOT := $(abspath $(dir $(firstword $(MAKEFILE_LIST)))/../..)
 PRODUCTS = myMessages
 myMessages_TYPE = app
 myMessages_GROUPS = core bridge ui
-GROUP_core_SOURCES = ../shared/mm_http.c ../shared/mm_store.c ../shared/mm_render.c ../shared/mm_replica.c ../shared/mm_delta.c ../shared/mm_outbox_retry.c
+GROUP_core_SOURCES = ../shared/mm_http.c ../shared/mm_store.c ../shared/mm_render.c ../shared/mm_replica.c ../shared/mm_delta.c ../shared/mm_outbox_retry.c ../shared/mm_device.c ../shared/mm_history.c ../shared/mm_manage.c ../shared/mm_media.c
 GROUP_core_CFLAGS = -std=gnu99
 GROUP_bridge_SOURCES = ../shared/MMStore.m ../shared/MMRows.m ../shared/XPFoundation.m
-GROUP_ui_SOURCES = main.m AppDelegate.m UI/MainViewController.m UI/ConversationViewController.m UI/SettingsViewController.m
+GROUP_ui_SOURCES = main.m AppDelegate.m UI/MainViewController.m UI/ConversationViewController.m UI/SettingsViewController.m UI/ManagementViewController.m
 GROUP_ui_MEMORY = arc
 myMessages_PLIST = Info.plist
 myMessages_RESOURCES = $(wildcard Resources/*) ../shared/Resources/demo.json ../../LICENSE

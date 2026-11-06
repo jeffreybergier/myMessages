@@ -1,5 +1,6 @@
 #import "ConversationViewController.h"
 #import "MMStore.h"
+#import "ManagementViewController.h"
 @implementation ConversationViewController
 - (id)initWithStore:(MMStore *)store;
 {
@@ -34,16 +35,18 @@
   [status_ setFont:[UIFont systemFontOfSize:10]]; [status_ setTextColor:[UIColor grayColor]];
   [status_ setBackgroundColor:[UIColor clearColor]]; [status_ setNumberOfLines:2];
   [[self view] addSubview:status_];
-  [[self navigationItem] setRightBarButtonItems:[NSArray arrayWithObjects:
+  [[self navigationItem] setRightBarButtonItem:[[UIBarButtonItem alloc] initWithTitle:@"Queue" style:UIBarButtonItemStylePlain target:self action:@selector(queue:)]];
+  historyButtons_ = [NSArray arrayWithObjects:
     [[UIBarButtonItem alloc] initWithTitle:@"Older" style:UIBarButtonItemStylePlain target:self action:@selector(more:)],
     [[UIBarButtonItem alloc] initWithTitle:@"Newer" style:UIBarButtonItemStylePlain target:self action:@selector(newer:)],
-    [[UIBarButtonItem alloc] initWithTitle:@"Queue" style:UIBarButtonItemStylePlain target:self action:@selector(queue:)],
-    [[UIBarButtonItem alloc] initWithTitle:@"Retry" style:UIBarButtonItemStylePlain target:self action:@selector(retry:)], nil]];
+    [[UIBarButtonItem alloc] initWithTitle:@"Retry" style:UIBarButtonItemStylePlain target:self action:@selector(retry:)],
+    [[UIBarButtonItem alloc] initWithTitle:@"Storage" style:UIBarButtonItemStylePlain target:self action:@selector(manage:)], nil];
+  [self setToolbarItems:historyButtons_];
   [self changed:nil];
 }
 - (void)viewWillAppear:(BOOL)animated;
 {
-  [super viewWillAppear:animated]; [[self navigationController] setToolbarHidden:YES animated:animated];
+  [super viewWillAppear:animated]; [[self navigationController] setToolbarHidden:NO animated:animated];
 }
 - (void)viewWillDisappear:(BOOL)animated;
 {
@@ -76,10 +79,15 @@
   if (![self isViewLoaded]) return;
   [self setTitle:[store_ selectedTitle]];
   [status_ setText:[NSString stringWithFormat:@"%@ • %@", [store_ status], [store_ outboxSummary]]];
-  [[[[self navigationItem] rightBarButtonItems] objectAtIndex:2] setEnabled:![store_ isDemo] && ![store_ isBusy]];
-  [[[[self navigationItem] rightBarButtonItems] objectAtIndex:3] setEnabled:![store_ isDemo] && ![store_ isBusy]];
-  [[[[self navigationItem] rightBarButtonItems] objectAtIndex:0] setEnabled:[store_ canShowMore]];
-  [[[[self navigationItem] rightBarButtonItems] objectAtIndex:1] setEnabled:[store_ canShowNewer]];
+  [[[self navigationItem] rightBarButtonItem] setEnabled:![store_ isDemo] && [[store_ selectedChatID] longLongValue] > 0];
+  [[historyButtons_ objectAtIndex:2] setEnabled:![store_ isDemo] && ![store_ isBusy]];
+  [[historyButtons_ objectAtIndex:0] setEnabled:[store_ canShowMore]];
+  [[historyButtons_ objectAtIndex:1] setEnabled:[store_ canShowNewer]];
+  [draft_ setEditable:[[store_ selectedChatID] longLongValue] > 0];
+  if (![shownChat_ isEqual:[store_ selectedChatID]] || draftRevision_ != [store_ draftRevision]) {
+    shownChat_ = [store_ selectedChatID]; draftRevision_ = [store_ draftRevision];
+    [draft_ setText:[store_ draft]];
+  }
   if (revision_ != [store_ transcriptRevision]) {
     revision_ = [store_ transcriptRevision];
     [web_ loadRequest:[NSURLRequest requestWithURL:[store_ transcriptURL]]];
@@ -117,6 +125,11 @@
     if (ok) [draft_ setText:[store_ draft]];
     else [status_ setText:error];
   }
+}
+- (void)manage:(id)sender;
+{
+  (void)sender; [[self view] endEditing:YES];
+  [[self navigationController] pushViewController:[[ManagementViewController alloc] initWithStore:store_ section:nil] animated:YES];
 }
 - (void)more:(id)sender;
 {

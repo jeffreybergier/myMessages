@@ -3,6 +3,7 @@
 #import <AIKeychainStore.h>
 #import <AltivecCore.h>
 #include "mm_core.h"
+#include <cJSON.h>
 #include <string.h>
 
 NSString * const MMStoreDidChangeNotification = @"MMStoreDidChange";
@@ -14,6 +15,7 @@ NSString * const MMStoreDidChangeNotification = @"MMStoreDidChange";
 - (void)syncWorker:(NSDictionary *)request;
 - (void)syncFinished:(NSDictionary *)result;
 - (void)timerFired:(NSTimer *)timer;
+- (void)refreshKeepingPage;
 @end
 
 @implementation MMStore
@@ -58,7 +60,7 @@ NSString * const MMStoreDidChangeNotification = @"MMStoreDidChange";
   mm_store_close(local_); mm_cancel_free(cancel_);
   [root_ release]; [profile_ release]; [path_ release]; [url_ release];
   [token_ release]; [status_ release]; [filter_ release]; [title_ release];
-  [html_ release]; [lastSync_ release]; [chatID_ release];
+  [html_ release]; [lastSync_ release]; [replicaIdentity_ release]; [chatID_ release];
   [super dealloc];
 }
 - (void)invalidate;
@@ -70,6 +72,7 @@ NSString * const MMStoreDidChangeNotification = @"MMStoreDidChange";
 - (BOOL)openProfile;
 {
   char key[65];
+  draftRevision_++;
   mm_error error;
   NSString *name;
   mm_endpoint_key([url_ length] ? [url_ UTF8String] : "unconfigured", key);
@@ -83,6 +86,11 @@ NSString * const MMStoreDidChangeNotification = @"MMStoreDidChange";
   }
   mm_store_close(local_); local_ = mm_store_open([path_ fileSystemRepresentation], &error);
   if (!local_) { [status_ release]; status_ = [[NSString stringWithUTF8String:error.message] copy]; return NO; }
+  {
+    char *identity = mm_replica_identity(local_);
+    [replicaIdentity_ release]; replicaIdentity_ = [[NSString stringWithUTF8String:identity ? identity : ""] copy];
+    mm_free(identity); mm_browse_clear(local_, &error);
+  }
   if (demo_) {
     NSString *fixture = [NSString stringWithContentsOfFile:[[NSBundle mainBundle] pathForResource:@"demo" ofType:@"json"]
       encoding:NSUTF8StringEncoding error:NULL];
@@ -98,7 +106,8 @@ NSString * const MMStoreDidChangeNotification = @"MMStoreDidChange";
   [lastSync_ release]; lastSync_ = nil;
   [html_ release]; html_ = nil;
   [status_ release];
-  status_ = [(demo_ ? @"Offline demo • synthetic messages only" : @"Ready • downloaded messages stay available offline") copy];
+  if (demo_) status_ = [@"Offline demo • synthetic messages only" copy];
+  else { char *text = mm_sync_status(local_); status_ = [[NSString stringWithUTF8String:text ? text : "Cache available offline"] copy]; mm_free(text); }
   [self renderLocal];
   return YES;
 }
@@ -171,7 +180,7 @@ NSString * const MMStoreDidChangeNotification = @"MMStoreDidChange";
 - (void)timerFired:(NSTimer *)timer;
 {
   (void)timer;
-  if (!busy_ && !messageOffset_ && [self isConfigured]) [self refresh];
+  if (!busy_ && [self isConfigured]) [self refreshKeepingPage];
 }
 - (void)renderLocal;
 {
@@ -179,6 +188,9 @@ NSString * const MMStoreDidChangeNotification = @"MMStoreDidChange";
   char *rendered;
   NSString *html;
   if (!local_) return;
+  { char *identity = mm_replica_identity(local_);
+    BOOL same = identity && replicaIdentity_ && !strcmp(identity, [replicaIdentity_ UTF8String]);
+    mm_free(identity); if (!same) return; }
   rendered = mm_render_page(local_, [chatID_ longLongValue], (size_t)displayLimit_,
     (size_t)messageOffset_, [title_ UTF8String], &error);
   if (!rendered) return;
@@ -194,8 +206,11 @@ NSString * const MMStoreDidChangeNotification = @"MMStoreDidChange";
   NSNumber *identifier = [chat objectForKey:@"id"];
   if (!identifier || [identifier isEqual:chatID_]) return;
   generation_++; displayLimit_ = 100; messageOffset_ = 0;
+  if (local_) { mm_error error; mm_browse_clear(local_, &error); mm_mark_read_expected(local_, [identifier longLongValue], [replicaIdentity_ UTF8String], &error); }
   [chatID_ release]; chatID_ = [identifier retain];
   [title_ release]; title_ = [[chat objectForKey:@"title"] copy];
+  { MMRows *rows = [[MMRows alloc] initWithPath:path_ filter:filter_];
+    if (rows) { [rows_ invalidatePages]; [rows_ release]; rows_ = rows; } }
   [self renderLocal]; [self publish];
   if ([self isConfigured]) [self refresh];
 }
@@ -212,26 +227,27 @@ NSString * const MMStoreDidChangeNotification = @"MMStoreDidChange";
 }
 - (BOOL)canShowMore;
 {
-  return !busy_ && local_ && mm_message_count(local_, [chatID_ longLongValue]) >
-    (long long)(messageOffset_ + displayLimit_);
+  return local_ && mm_browse_has_more(local_, [chatID_ longLongValue], (size_t)messageOffset_);
 }
 - (BOOL)canShowNewer;
 {
-  return !busy_ && messageOffset_ > 0;
+  return messageOffset_ > 0;
 }
 - (void)showMore;
 {
+  mm_error error;
   if (![self canShowMore]) return;
-  messageOffset_ += displayLimit_; generation_++;
-  [status_ release]; status_ = [@"Older downloaded history • automatic sync paused while browsing" copy];
+  if ((!messageOffset_ && !mm_browse_capture(local_, [chatID_ longLongValue], 0, &error)) ||
+      !mm_browse_capture(local_, [chatID_ longLongValue], (size_t)(messageOffset_ + displayLimit_), &error)) return;
+  messageOffset_ += displayLimit_;
   [self renderLocal]; [self publish];
 }
 - (void)showNewer;
 {
   if (![self canShowNewer]) return;
-  messageOffset_ -= MIN(messageOffset_, displayLimit_); generation_++;
+  messageOffset_ -= MIN(messageOffset_, displayLimit_);
+  if (!messageOffset_) { mm_error error; mm_browse_clear(local_, &error); }
   [self renderLocal]; [self publish];
-  if (!messageOffset_ && [self isConfigured]) [self refresh];
 }
 - (NSString *)draft;
 {
@@ -245,7 +261,7 @@ NSString * const MMStoreDidChangeNotification = @"MMStoreDidChange";
 - (BOOL)saveDraft:(NSString *)text;
 {
   mm_error error;
-  if (!local_ || !mm_save_draft(local_, [chatID_ longLongValue], [text UTF8String], &error)) return NO;
+  if (!local_ || !mm_save_draft_expected(local_, [chatID_ longLongValue], [text UTF8String], [replicaIdentity_ UTF8String], &error)) return NO;
   return YES;
 }
 - (NSString *)outboxSummary;
@@ -271,23 +287,31 @@ NSString * const MMStoreDidChangeNotification = @"MMStoreDidChange";
 {
   mm_error error;
   char *identifier;
-  if (!local_ || demo_ || busy_ || invalidated_) {
-    if (outError) *outError = @"Wait for sync to finish before queuing a message.";
+  if (!local_ || demo_ || invalidated_) {
+    if (outError) *outError = @"Open a synchronized iMessage conversation before queueing.";
     return NO;
   }
-  identifier = mm_outbox_enqueue(local_, [chatID_ longLongValue],
-    [[self draft] UTF8String], &error);
+  identifier = mm_outbox_enqueue_expected(local_, [chatID_ longLongValue],
+    [[self draft] UTF8String], [replicaIdentity_ UTF8String], &error);
   if (!identifier) {
     if (outError) *outError = [NSString stringWithUTF8String:error.message];
     return NO;
   }
-  mm_free(identifier); [self publish]; [self refresh]; return YES;
+  mm_free(identifier); draftRevision_++; [self publish]; [self refreshKeepingPage]; return YES;
 }
 - (void)cancelSync;
 {
   pending_ = NO; mm_cancel_set(cancel_, 1);
 }
 - (void)refresh;
+{
+  if (messageOffset_ && local_) {
+    mm_error error; messageOffset_ = 0; mm_browse_clear(local_, &error);
+    [self renderLocal]; [self publish];
+  }
+  [self refreshKeepingPage];
+}
+- (void)refreshKeepingPage;
 {
   NSDictionary *request;
   if (invalidated_ || paused_ || !local_ || !cancel_) return;
@@ -297,7 +321,6 @@ NSString * const MMStoreDidChangeNotification = @"MMStoreDidChange";
     [self publish]; return;
   }
   if (busy_) { pending_ = YES; return; }
-  if (messageOffset_) { messageOffset_ = 0; generation_++; [self renderLocal]; }
   busy_ = YES; pending_ = NO; mm_cancel_set(cancel_, 0);
   [status_ release]; status_ = [@"Syncing through imsg… your cached messages are available" copy];
   request = [NSDictionary dictionaryWithObjectsAndKeys:path_, @"path", url_, @"url", token_, @"token",
@@ -331,18 +354,10 @@ NSString * const MMStoreDidChangeNotification = @"MMStoreDidChange";
   }
   mm_free(identity);
   if (store) {
-    mm_error renderError;
-    char *rendered = mm_render(store, [[request objectForKey:@"chat"] longLongValue],
-      (size_t)[[request objectForKey:@"limit"] unsignedLongValue], [[request objectForKey:@"title"] UTF8String], &renderError);
+    char *freshness = mm_sync_status(store);
+    if (freshness) { [result setObject:[NSString stringWithUTF8String:freshness] forKey:@"status"]; mm_free(freshness); }
     MMRows *rows = [[MMRows alloc] initWithPath:[request objectForKey:@"path"] filter:[request objectForKey:@"filter"]];
     if (rows) { [result setObject:rows forKey:@"rows"]; [rows release]; }
-    if (rendered) {
-      NSString *html = [NSString stringWithUTF8String:rendered];
-      if (html && !reset) [result setObject:html forKey:@"html"];
-      mm_free(rendered);
-    } else if (![result objectForKey:@"error"]) {
-      [result setObject:[NSString stringWithUTF8String:renderError.message] forKey:@"error"];
-    }
     mm_store_close(store);
   }
   [self performSelectorOnMainThread:@selector(syncFinished:) withObject:result waitUntilDone:NO];
@@ -351,7 +366,6 @@ NSString * const MMStoreDidChangeNotification = @"MMStoreDidChange";
 - (void)syncFinished:(NSDictionary *)result;
 {
   BOOL again;
-  NSString *html;
   if (invalidated_) return;
   busy_ = NO;
   /* A selection/filter change must not hide a committed server reset. Drop
@@ -360,34 +374,26 @@ NSString * const MMStoreDidChangeNotification = @"MMStoreDidChange";
   if ([[result objectForKey:@"identityChanged"] boolValue] &&
       [[result objectForKey:@"path"] isEqualToString:path_]) {
     generation_++; messageOffset_ = 0;
+    { char *identity = mm_replica_identity(local_);
+      [replicaIdentity_ release]; replicaIdentity_ = [[NSString stringWithUTF8String:identity ? identity : ""] copy]; mm_free(identity); }
     [rows_ invalidatePages]; [rows_ release]; rows_ = nil;
     [chatID_ release]; chatID_ = [[NSNumber numberWithInt:0] retain];
     [title_ release]; title_ = [@"Choose a conversation" copy];
     [self renderLocal]; [self publish]; [self refresh]; return;
   }
   if ([[result objectForKey:@"generation"] unsignedLongValue] != (unsigned long)generation_) {
-    [self refresh]; return;
+    [self renderLocal]; [self refreshKeepingPage]; return;
   }
   if ([result objectForKey:@"rows"]) {
     [rows_ invalidatePages]; [rows_ release]; rows_ = [[result objectForKey:@"rows"] retain];
   }
-  html = [result objectForKey:@"html"];
-  if (html && (!html_ || ![html isEqualToString:html_]) &&
-      [html writeToFile:[[self transcriptURL] path] atomically:YES encoding:NSUTF8StringEncoding error:NULL]) {
-    [html_ release]; html_ = [html copy]; renderRevision_++;
-  }
+  [self renderLocal];
   [status_ release];
-  if ([result objectForKey:@"error"]) status_ = [[result objectForKey:@"error"] copy];
-  else {
-    NSDateFormatter *formatter = [[NSDateFormatter alloc] init];
-    [formatter setTimeStyle:NSDateFormatterShortStyle];
-    [lastSync_ release]; lastSync_ = [[formatter stringFromDate:[NSDate date]] copy];
-    [formatter release];
-    status_ = [[NSString stringWithFormat:@"Updated %@ • cached history is available offline", lastSync_] copy];
-  }
+  if ([result objectForKey:@"error"]) status_ = [[NSString stringWithFormat:@"%@ • %@", [result objectForKey:@"error"], [result objectForKey:@"status"] ? [result objectForKey:@"status"] : @"No previous contact recorded"] copy];
+  else status_ = [([result objectForKey:@"status"] ? [result objectForKey:@"status"] : @"Replica synchronized; upstream freshness not reported") copy];
   again = pending_; pending_ = NO;
   [self publish];
-  if (again) [self refresh];
+  if (again) [self refreshKeepingPage];
 }
 - (BOOL)configureURL:(NSString *)url token:(NSString *)token error:(NSString **)outError;
 {
@@ -422,6 +428,89 @@ NSString * const MMStoreDidChangeNotification = @"MMStoreDidChange";
   [previousURL release]; [previousToken release];
   [[NSUserDefaults standardUserDefaults] setObject:url_ forKey:@"serverURL"];
   [self publish]; [self refresh]; return YES;
+}
+- (NSUInteger)draftRevision;
+{
+  return draftRevision_;
+}
+- (NSArray *)managementItems:(NSString *)section offset:(NSUInteger)offset;
+{
+  NSMutableArray *items = [NSMutableArray array];
+  mm_error error;
+  char *json = local_ ? mm_manage_list(local_, [section UTF8String], (size_t)offset, &error) : NULL;
+  cJSON *root = json ? cJSON_Parse(json) : NULL, *item;
+  if (local_ && !json) { [status_ release]; status_ = [[NSString stringWithUTF8String:error.message] copy]; }
+  cJSON_ArrayForEach(item, root) {
+    const char *keys[] = {"id", "title", "state", "detail"};
+    NSMutableDictionary *entry = [NSMutableDictionary dictionary];
+    int k;
+    for (k = 0; k < 4; k++) {
+      cJSON *value = cJSON_GetObjectItemCaseSensitive(item, keys[k]);
+      NSString *text = cJSON_IsString(value) ? [NSString stringWithUTF8String:value->valuestring] : @"";
+      [entry setObject:text ? text : @"Unsupported encoding" forKey:[NSString stringWithUTF8String:keys[k]]];
+    }
+    [items addObject:entry];
+  }
+  cJSON_Delete(root); mm_free(json); return items;
+}
+- (NSString *)managementStatus;
+{
+  char *text = local_ ? mm_storage_status(local_) : NULL;
+  NSString *value = [NSString stringWithFormat:@"%@\n%@", [self status], text ? [NSString stringWithUTF8String:text] : @""];
+  mm_free(text); return value;
+}
+- (BOOL)managementAction:(NSString *)action identifier:(NSString *)identifier error:(NSString **)outError;
+{
+  mm_error error;
+  if (!local_ || invalidated_ || demo_) {
+    if (outError) *outError = @"Connect a server profile to manage operations and downloads.";
+    return NO;
+  }
+  if (!mm_manage_action(local_, [action UTF8String], [identifier UTF8String],
+      [chatID_ longLongValue], [replicaIdentity_ UTF8String], &error)) {
+    if (outError) *outError = [NSString stringWithUTF8String:error.message]; return NO;
+  }
+  if ([action isEqualToString:@"recover"] || [action isEqualToString:@"copy"]) draftRevision_++;
+  [self renderLocal]; [self publish]; [self refreshKeepingPage]; return YES;
+}
+- (NSURL *)exportAttachment:(NSString *)identifier error:(NSString **)outError;
+{
+  mm_error error;
+  char *path = local_ ? mm_media_export(local_, [identifier UTF8String], "original", &error) : NULL;
+  NSURL *url = path ? [NSURL fileURLWithPath:[NSString stringWithUTF8String:path]] : nil;
+  if (!url && outError) *outError = @"Download the original before exporting it.";
+  mm_free(path); return url;
+}
+- (BOOL)forgetCurrentProfile:(NSString **)outError;
+{
+  AIKeychainStore *keychain;
+  NSError *error = nil;
+  BOOL removed;
+  char key[65];
+  if (busy_ || demo_ || ![url_ length]) {
+    if (outError) *outError = @"Cancel sync and wait before removing a connected profile.";
+    return NO;
+  }
+  mm_endpoint_key([url_ UTF8String], key);
+  if (![[profile_ lastPathComponent] isEqualToString:[NSString stringWithUTF8String:key]] ||
+      ![[profile_ stringByDeletingLastPathComponent] isEqualToString:root_]) return NO;
+  keychain = [[AIKeychainStore alloc] initWithService:@"com.jeffburg.myMessages.server"];
+  removed = [keychain removeItemForKey:url_ error:&error]; [keychain release];
+  if (!removed && [error code] != errSecItemNotFound) {
+    if (outError) *outError = @"Keychain removal failed; no cached data was removed."; return NO;
+  }
+  generation_++; draftRevision_++;
+  [token_ release]; token_ = nil;
+  [rows_ invalidatePages]; [rows_ release]; rows_ = nil;
+  mm_store_close(local_); local_ = NULL;
+  if (![[NSFileManager defaultManager] XP_removePrivateDirectory:profile_]) {
+    [self openProfile];
+    if (outError) *outError = @"Credential removed, but cache removal failed. Local files may remain; retry removal.";
+    [self publish]; return NO;
+  }
+  [[NSUserDefaults standardUserDefaults] removeObjectForKey:@"serverURL"];
+  [url_ release]; url_ = nil;
+  [self openProfile]; [self publish]; return YES;
 }
 - (void)openDemo;
 {

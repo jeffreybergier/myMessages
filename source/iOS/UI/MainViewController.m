@@ -1,6 +1,7 @@
 #import "MainViewController.h"
 #import "ConversationViewController.h"
 #import "SettingsViewController.h"
+#import "ManagementViewController.h"
 #import "MMStore.h"
 @implementation MainViewController
 - (id)initWithStore:(MMStore *)store;
@@ -32,8 +33,9 @@
     initWithBarButtonSystemItem:UIBarButtonSystemItemRefresh target:self action:@selector(refresh:)]];
   [self setToolbarItems:[NSArray arrayWithObjects:
     [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemFlexibleSpace target:nil action:NULL],
-    [[UIBarButtonItem alloc] initWithTitle:@"Explore Offline Demo" style:UIBarButtonItemStylePlain target:self action:@selector(demo:)],
-    [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemFlexibleSpace target:nil action:NULL], nil]];
+    [[UIBarButtonItem alloc] initWithTitle:@"Offline Demo" style:UIBarButtonItemStylePlain target:self action:@selector(demo:)],
+    [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemFlexibleSpace target:nil action:NULL],
+    [[UIBarButtonItem alloc] initWithTitle:@"Outbox & Storage" style:UIBarButtonItemStylePlain target:self action:@selector(manage:)], nil]];
   [self changed:nil];
 }
 - (void)viewWillAppear:(BOOL)animated;
@@ -51,7 +53,8 @@
   UITableViewCell *cell = [table dequeueReusableCellWithIdentifier:@"chat"];
   NSDictionary *chat = [[store_ chatRows] objectAtIndex:(NSUInteger)[indexPath row]];
   if (!cell) cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"chat"];
-  [[cell textLabel] setText:[chat objectForKey:@"title"]];
+  [[cell textLabel] setText:[NSString stringWithFormat:@"%@%@",
+    [[chat objectForKey:@"unread"] intValue] > 0 ? @"● " : @"", [chat objectForKey:@"title"]]];
   [[cell textLabel] setFont:[UIFont boldSystemFontOfSize:16]];
   [[cell detailTextLabel] setText:[chat objectForKey:@"preview"]];
   [[cell detailTextLabel] setFont:[UIFont systemFontOfSize:12]];
@@ -80,7 +83,7 @@
   if (![self isViewLoaded]) return;
   [self setTitle:[store_ isDemo] ? @"myMessages · Demo" : @"myMessages"];
   [[self tableView] reloadData];
-  [status_ setText:[NSString stringWithFormat:@"%@\n\nRead-only • downloaded history is available offline", [store_ status]]];
+  [status_ setText:[NSString stringWithFormat:@"%@\n\nLocal read positions never change Apple read receipts.", [store_ status]]];
   [[[self navigationItem] rightBarButtonItem] setEnabled:![store_ isBusy]];
 }
 - (void)refresh:(id)sender;
@@ -90,6 +93,11 @@
 - (void)demo:(id)sender;
 {
   (void)sender; [store_ openDemo];
+}
+- (void)manage:(id)sender;
+{
+  (void)sender;
+  [[self navigationController] pushViewController:[[ManagementViewController alloc] initWithStore:store_ section:nil] animated:YES];
 }
 - (void)settings:(id)sender;
 {

@@ -36,6 +36,41 @@ static void escape(mm_html *html, const char *text)
     }
   }
 }
+static void rich_message(mm_html *html, mm_store *store, long long chat, long long id)
+{
+  sqlite3_stmt *q = NULL;
+  cJSON *root = NULL, *items, *item;
+  char key[80];
+  snprintf(key, sizeof(key), "%lld:%lld", chat, id);
+  if (sqlite3_prepare_v2(store->db, "SELECT data FROM replica_records WHERE kind='message' AND key=?", -1, &q, NULL) == SQLITE_OK) {
+    sqlite3_bind_text(q, 1, key, -1, SQLITE_TRANSIENT);
+    if (sqlite3_step(q) == SQLITE_ROW) root = cJSON_Parse((const char *)sqlite3_column_text(q, 0));
+  }
+  sqlite3_finalize(q);
+  items = cJSON_GetObjectItemCaseSensitive(root, "reactions");
+  cJSON_ArrayForEach(item, items) {
+    const char *type = mm_json_string(item, "emoji");
+    if (!type[0]) type = mm_json_string(item, "type");
+    append(html, "<div class=\"meta\">Reaction: "); escape(html, type[0] ? type : "reaction");
+    append(html, " — "); escape(html, mm_json_string(item, "sender")); append(html, "</div>");
+  }
+  items = cJSON_GetObjectItemCaseSensitive(root, "attachments");
+  cJSON_ArrayForEach(item, items) {
+    mm_error error;
+    char *path = mm_media_export(store, mm_json_string(item, "id"), "preview", &error);
+    append(html, "<div class=\"meta\">Attachment: "); escape(html, mm_json_string(item, "name"));
+    if (path) {
+      const char *name = strrchr(path, '/');
+      append(html, "<br><img style=\"max-width:240px;max-height:240px\" src=\"");
+      escape(html, name ? name + 1 : path); append(html, "\" alt=\"Downloaded JPEG preview\">");
+    } else {
+      append(html, " — "); escape(html, mm_json_string(item, "availability"));
+      append(html, " (see Attachments)");
+    }
+    free(path); append(html, "</div>");
+  }
+  cJSON_Delete(root);
+}
 char *mm_render(mm_store *store, long long chat_id, size_t limit,
                 const char *title, mm_error *error)
 {
@@ -48,6 +83,7 @@ char *mm_render_page(mm_store *store, long long chat_id, size_t limit,
   sqlite3_stmt *statement = NULL;
   long long total = mm_message_count(store, chat_id);
   int result = SQLITE_DONE;
+  int captured = mm_browse_exists(store, chat_id, offset);
   char counts[192], identity[80];
   if (!limit || limit > 1000) { mm_error_set(error, 3, "Invalid display page size."); return NULL; }
   append(&html, "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><style>");
@@ -69,14 +105,17 @@ char *mm_render_page(mm_store *store, long long chat_id, size_t limit,
     append(&html, "<div class=\"empty\"><strong>Messages, anywhere.</strong>Select a conversation to read its downloaded messages.<br><br>Connect your Mac in Settings, or explore the offline demo.</div>");
   } else {
     append(&html, "<h1>"); escape(&html, title); append(&html, "</h1><div class=\"coverage\">");
-    snprintf(counts, sizeof(counts), "%lld downloaded messages &middot; %s<br>Read-only preview &middot; timestamps are UTC", total, offset ? "browsing older downloaded history" : "most recent downloaded history");
+    snprintf(counts, sizeof(counts), "%lld downloaded messages &middot; %s<br>Downloaded text; archive completeness not implied &middot; UTC", total, offset ? "browsing older downloaded history" : "most recent downloaded history");
     append(&html, counts); append(&html, "</div>");
     if (!total) append(&html, "<div class=\"empty\"><strong>No downloaded messages yet</strong>Choose Refresh while connected to your Mac.<br>Once downloaded, this conversation is available offline.</div>");
-    if (sqlite3_prepare_v2(store->db,
-      "SELECT sender,text,created,outgoing FROM (SELECT id,sender,text,created,outgoing FROM messages "
+    if (sqlite3_prepare_v2(store->db, captured ?
+      "SELECT sender,text,created,outgoing,id FROM messages m WHERE chat_id=? "
+      "AND id IN (SELECT id FROM local_pages WHERE chat_id=m.chat_id AND page=?) "
+      "ORDER BY created,id LIMIT ?" :
+      "SELECT sender,text,created,outgoing,id FROM (SELECT id,sender,text,created,outgoing FROM messages "
       "WHERE chat_id=? ORDER BY created DESC,id DESC LIMIT ? OFFSET ?) ORDER BY created,id", -1, &statement, NULL) != SQLITE_OK) goto failed;
-    sqlite3_bind_int64(statement, 1, chat_id); sqlite3_bind_int64(statement, 2, (sqlite3_int64)limit);
-    sqlite3_bind_int64(statement, 3, (sqlite3_int64)offset);
+    sqlite3_bind_int64(statement, 1, chat_id); sqlite3_bind_int64(statement, 2, (sqlite3_int64)(captured ? offset : limit));
+    sqlite3_bind_int64(statement, 3, (sqlite3_int64)(captured ? limit : offset));
     while ((result = sqlite3_step(statement)) == SQLITE_ROW) {
       const char *date = (const char *)sqlite3_column_text(statement, 2);
       int outgoing = sqlite3_column_int(statement, 3);
@@ -89,6 +128,7 @@ char *mm_render_page(mm_store *store, long long chat_id, size_t limit,
       if (strlen(formatted) > 10 && formatted[10] == 'T') formatted[10] = ' ';
       escape(&html, formatted); append(&html, "</div>");
       escape(&html, (const char *)sqlite3_column_text(statement, 1));
+      rich_message(&html, store, chat_id, sqlite3_column_int64(statement, 4));
       append(&html, "</div></div>");
     }
   }

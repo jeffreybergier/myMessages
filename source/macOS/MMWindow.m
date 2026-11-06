@@ -141,7 +141,7 @@
   NSScrollView *draftScroll_;
   NSButton *more_, *newer_, *send_;
   NSNumber *shownChat_;
-  NSUInteger revision_;
+  NSUInteger revision_, draftRevision_;
   BOOL settingDraft_;
 }
 - (id)initWithStore:(MMStore *)store;
@@ -209,10 +209,11 @@
   if (!status_) return;
   NSString *status = [NSString stringWithFormat:@"%@ • %@", [store_ status], [store_ outboxSummary]];
   [status_ setStringValue:status]; [status_ setToolTip:status];
-  [send_ setEnabled:![store_ isDemo] && ![store_ isBusy]];
+  [send_ setEnabled:![store_ isDemo] && [[store_ selectedChatID] longLongValue] > 0];
   [draft_ setEditable:[[store_ selectedChatID] longLongValue] > 0];
   [more_ setEnabled:[store_ canShowMore]]; [newer_ setEnabled:[store_ canShowNewer]];
-  if (![shownChat_ isEqual:[store_ selectedChatID]]) {
+  if (![shownChat_ isEqual:[store_ selectedChatID]] || draftRevision_ != [store_ draftRevision]) {
+    draftRevision_ = [store_ draftRevision];
     [shownChat_ release]; shownChat_ = [[store_ selectedChatID] retain];
     settingDraft_ = YES; [draft_ setString:[store_ draft]]; settingDraft_ = NO;
   }

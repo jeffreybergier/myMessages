@@ -1,11 +1,16 @@
 # myMessages Design
 
 Status: architecture proposal with an implemented read-only v0.1 baseline and
-an unreleased durable-replication/outbox implementation. See
+an unreleased durable-replication/outbox implementation plus offline management
+and a guarded, synthetic-tested media pipeline. See
+[offline management and remaining media limits](docs/OFFLINE_MANAGEMENT.md),
 [implementation contracts and limitations](docs/DURABLE_SYNC.md),
 [README.md](README.md), and [validation results](docs/VALIDATION.md).
 Real sending remains disabled by default and untested; complete upstream
 mutation coverage, HTTPS serving, and per-device enrollment are not established.
+Live attachment-byte acquisition is unavailable under the current imsg-only
+adapter; host paths are never treated as an authorized download mechanism.
+Native/live validation of the management/media follow-up is deferred.
 
 ## Purpose
 
@@ -442,7 +447,8 @@ results.
 - Reliable non-injected send acknowledgment and reconciliation behavior.
 - Default history window, full-history download policy, and storage budgets.
 - Mirror-versus-archive behavior for confirmed upstream deletes and unsends.
-- Change-log retention and consistent snapshot implementation.
+- Retention sizing and snapshot performance for real archives. Consistent
+  materialized snapshots and protected change-log retention are implemented.
 - HTTPS certificate provisioning and the exact LAN/tailnet topology.
 - Local cache encryption and backup policy for sensitive message history.
 

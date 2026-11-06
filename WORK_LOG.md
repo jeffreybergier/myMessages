@@ -1,5 +1,32 @@
 # Development log
 
+## Offline management, health and guarded media follow-up
+
+- Separated persisted replica contact from upstream ingestion health; exposed
+  append-scan and downloaded-subset coverage without claiming full history.
+- Fixed whitespace/permanent-submission rejection blocking the local outbox;
+  preserved unknown outcomes after earlier submission attempts.
+- Added local read positions, identity-frozen older pages, and generation checks
+  for local writes while network synchronization continues independently.
+- Added Mac/iPhone Outbox, Recovered Drafts, Coverage and Attachments interfaces,
+  exact-operation retry/copy/discard, cache budgets/pins and confirmed per-origin
+  credential/cache removal. Text/drafts/operations are not automatically pruned.
+- Normalized participants/reactions/attachments and added replayable projection
+  migration. Added authorized app-owned media serving, bounded JPEG conversion,
+  client jobs/cache/export and preview rendering. Real imsg byte transport is
+  explicitly unavailable; no Apple attachment path is opened. Synthetic-only
+  provider integration exercises the complete implemented byte path.
+- Updated design, README and contracts; documented cache/backup policy and
+  remaining codec, acquisition, deployment and native-validation limits.
+- All automated tests, sanitizers, six-slice debug/release builds, package checks
+  and both analyzer configurations passed. Initial compiler findings and a
+  sanitizer-detected management allocation leak were fixed before final checks.
+
+No real imsg process, live reads/sends/mutations, native device/VM runs, service
+installation, permission changes, engine edits or pushes were performed. The
+owner explicitly deferred live/native validation and deployment. Evidence and
+remaining checks are recorded in `docs/VALIDATION.md`.
+
 ## Durable replication and guarded outboxes — November 6, 2026
 
 Implemented the requested sync/outbox foundations in the existing app structure.

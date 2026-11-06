@@ -26,7 +26,7 @@
   help_ = [[UILabel alloc] initWithFrame:CGRectMake(12, 0, 296, 150)];
   [help_ setFont:[UIFont systemFontOfSize:13]]; [help_ setNumberOfLines:0];
   [help_ setTextColor:[UIColor grayColor]]; [help_ setBackgroundColor:[UIColor clearColor]];
-  [help_ setText:@"Use HTTPS, or a loopback address forwarded over SSH. Your token is stored in Keychain.\n\nDownloaded messages stay on this device. This version is read-only and does not mark Apple Messages read."];
+  [help_ setText:@"Use HTTPS, or a loopback address forwarded over SSH. Your token is stored in Keychain.\n\nDownloaded messages stay on this device. Queue stores locally; sending requires server opt-in. Opening a chat only updates its local read position. Manage recovery, outbox and media from Outbox & Storage."];
   [[self tableView] setTableFooterView:help_];
   [[self navigationItem] setLeftBarButtonItem:[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemCancel target:self action:@selector(cancel:)]];
   [[self navigationItem] setRightBarButtonItem:[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemSave target:self action:@selector(save:)]];

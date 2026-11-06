@@ -18,7 +18,7 @@ int mm_replica_schema(mm_store *s, mm_error *e)
     " chat TEXT,text TEXT,state TEXT,guid TEXT DEFAULT '');"
     "CREATE TABLE IF NOT EXISTS outbox_retries(original TEXT PRIMARY KEY,retry TEXT NOT NULL);"
     "CREATE TABLE IF NOT EXISTS orphan_drafts(generation TEXT,chat_id INTEGER,"
-    " text TEXT,PRIMARY KEY(generation,chat_id));", e);
+    " text TEXT,PRIMARY KEY(generation,chat_id));", e) && mm_device_schema(s, e) && mm_media_schema(s, e);
 }
 static char *meta(mm_store *s, const char *key)
 {
@@ -182,11 +182,12 @@ int mm_replica_apply(mm_store *s, const char *json, int snapshot, mm_error *e)
         if (!mm_sql(s,
           "INSERT OR REPLACE INTO orphan_drafts SELECT "
           "COALESCE((SELECT value FROM replica_meta WHERE key='generation'),'legacy'),chat_id,text FROM drafts;"
-          "DELETE FROM drafts; UPDATE outbox SET state='unknown' WHERE state IN ('queued','accepted','sending');", e)) goto done;
+          "DELETE FROM drafts; DELETE FROM read_positions; DELETE FROM local_pages; "
+          "UPDATE outbox SET state='unknown' WHERE state IN ('queued','accepted','sending');", e)) goto done;
       }
       if (!mm_sql(s, "DELETE FROM replica_records;"
           "INSERT INTO replica_records SELECT * FROM replica_stage;"
-          "DELETE FROM replica_stage;", e) || !project(s, e) ||
+          "DELETE FROM replica_stage;", e) || !project(s, e) || !mm_media_rebuild(s, e) ||
           !setmeta(s, "generation", generation) || !setnumber(s, "cursor", cursor) ||
           !setmeta(s, "snapshot", "") || !setmeta(s, "offset", "0")) goto done;
     }
@@ -194,6 +195,7 @@ int mm_replica_apply(mm_store *s, const char *json, int snapshot, mm_error *e)
     if (last != cursor || (more && !cJSON_GetArraySize(items)) ||
         !setnumber(s, "cursor", cursor)) goto done;
   }
+  if (!setmeta(s, "replica_pending", more ? "1" : "0")) goto done;
   ok = mm_sql(s, "COMMIT", e);
  done:
   if (!ok && begun) sqlite3_exec(s->db, "ROLLBACK", NULL, NULL, NULL);
@@ -246,11 +248,19 @@ int mm_replica_sync(mm_store *s, const mm_connection *c, mm_error *e)
 }
 char *mm_outbox_enqueue(mm_store *s, long long chat_id, const char *text, mm_error *e)
 {
+  return mm_outbox_enqueue_expected(s, chat_id, text, NULL, e);
+}
+char *mm_outbox_enqueue_expected(mm_store *s, long long chat_id,
+  const char *text, const char *expected, mm_error *e)
+{
   unsigned char bytes[16]; char id[33]; size_t i;
-  char *generation = meta(s, "generation"), *chat = NULL;
+  char *generation = NULL, *chat = NULL;
   sqlite3_stmt *q = NULL;
   int ok = 0;
-  if (!hexid(generation) || !text || !text[0] || strlen(text) > 16384 ||
+  if (!mm_sql(s, "BEGIN IMMEDIATE", e)) return NULL;
+  generation = meta(s, "generation");
+  if (expected && (!generation || strcmp(generation, expected))) goto done;
+  if (!hexid(generation) || !mm_text_valid(text) ||
       RAND_bytes(bytes, sizeof(bytes)) != 1) goto done;
   bytes[6] = (bytes[6] & 15) | 64; bytes[8] = (bytes[8] & 63) | 128;
   for (i = 0; i < 16; i++) snprintf(id + i * 2, 3, "%02x", bytes[i]);
@@ -261,7 +271,6 @@ char *mm_outbox_enqueue(mm_store *s, long long chat_id, const char *text, mm_err
     chat = mm_copy((const char *)sqlite3_column_text(q, 0));
   sqlite3_finalize(q); q = NULL;
   if (!chat || strncmp(chat, "iMessage;", 9)) goto done;
-  if (!mm_sql(s, "BEGIN IMMEDIATE", e)) goto done;
   if (sqlite3_prepare_v2(s->db, "INSERT INTO outbox(id,generation,chat,text,state) VALUES(?,?,?,?,'queued')",
       -1, &q, NULL) != SQLITE_OK) goto rollback;
   sqlite3_bind_text(q, 1, id, -1, SQLITE_TRANSIENT);
@@ -276,8 +285,8 @@ char *mm_outbox_enqueue(mm_store *s, long long chat_id, const char *text, mm_err
   sqlite3_finalize(q); q = NULL;
   ok = mm_sql(s, "COMMIT", e);
  rollback:
-  if (!ok) sqlite3_exec(s->db, "ROLLBACK", NULL, NULL, NULL);
  done:
+  if (!ok) sqlite3_exec(s->db, "ROLLBACK", NULL, NULL, NULL);
   sqlite3_finalize(q); free(generation); free(chat);
   if (!ok) mm_error_set(e, 3, "Cannot queue: sync an iMessage conversation first (text limit 16 KB).");
   return ok ? mm_copy(id) : NULL;
@@ -295,7 +304,7 @@ int mm_outbox_sync(mm_store *s, const mm_connection *c, mm_error *e)
     sqlite3_stmt *q = NULL;
     cJSON *request = NULL, *response = NULL;
     char *body = NULL, *json = NULL, *id = NULL;
-    int ok = 0, found = 0;
+    int ok = 0, found = 0, attempt = 0;
     if (sqlite3_prepare_v2(s->db, "SELECT id,generation,chat,text FROM outbox "
         "WHERE state='queued' AND generation=? ORDER BY rowid LIMIT 1", -1, &q, NULL) != SQLITE_OK) goto done;
     sqlite3_bind_text(q, 1, generation, -1, SQLITE_TRANSIENT);
@@ -309,11 +318,23 @@ int mm_outbox_sync(mm_store *s, const mm_connection *c, mm_error *e)
     sqlite3_finalize(q); q = NULL;
     if (!found) { ok = 1; goto done; }
     body = cJSON_PrintUnformatted(request);
-    if (!body) goto done;
+    if (!body || !id) goto done;
+    attempt = mm_note_submission(s, id);
+    if (!attempt) goto done;
     json = mm_http_request(c, "/v2/operations", body, e);
-    if (!json) goto done;
+    if (!json) {
+      if (e && (e->code == 400 || e->code == 409 || e->code == 413 || e->code == 422))
+        ok = mm_outbox_failure(s, id, e->code, attempt > 1, e);
+      goto done;
+    }
     response = cJSON_ParseWithOpts(json, NULL, 1);
-    if (!id || strcmp(id, mm_json_string(response, "id")) ||
+    if ((strcmp(mm_json_string(response,"state"),"accepted") &&
+         strcmp(mm_json_string(response,"state"),"sending") &&
+         strcmp(mm_json_string(response,"state"),"sent") &&
+         strcmp(mm_json_string(response,"state"),"delivered") &&
+         strcmp(mm_json_string(response,"state"),"failed") &&
+         strcmp(mm_json_string(response,"state"),"unknown")) ||
+        !id || strcmp(id, mm_json_string(response, "id")) ||
         strcmp(generation, mm_json_string(response, "generation")) ||
         strcmp(mm_json_string(request,"chat"), mm_json_string(response,"chat")) ||
         strcmp(mm_json_string(request,"text"), mm_json_string(response,"text"))) goto done;

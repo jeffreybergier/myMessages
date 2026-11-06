@@ -1,5 +1,53 @@
 # Validation
 
+## Offline management/media follow-up — offline checks only
+
+Implemented health/coverage reporting, permanent-outbox-rejection recovery,
+local read positions, stable older pages during synchronization, generation-
+guarded local writes, native management screens, profile removal, and bounded
+media metadata/cache/preview/transport support. See `OFFLINE_MANAGEMENT.md`.
+
+**No real imsg process was invoked in this follow-up. No real messages were
+sent, read, edited, deleted, or marked read.** All send paths used fake callers;
+media integration used generated images and an in-process fake source. Sending
+remains disabled by default. Server setup and live/native validation were
+explicitly deferred by the owner.
+
+Passed:
+
+- Host Go race tests, formatting and vet; Linux Go race tests.
+- Portable C/SQLite tests, Python fault-fixture HTTP, and actual C-to-Go
+  HTTP integration for outbox and media, including offline cache reopening.
+- New regression tests: whitespace/UTF-8 validation, rejected-operation queue
+  progression, conservative uncertainty after previous submissions, upstream
+  health failure/restart, local read markers, stable paging with arrivals and
+  backfill, draft recovery, safe discard, generation guards, pinned budgets,
+  media normalization/path stripping, migration replay, authorization, JPEG
+  conversion, and message-tombstone media revocation.
+- ASan/UBSan including both Go HTTP integrations. A new early-return allocation
+  leak in media management was found and fixed; the final sanitizer run passed.
+- Mac ppc/i386/x86_64/arm64 and iPhone armv7/arm64 debug/release cross-builds.
+- Mac and iPhone package validation in both configurations; four archive checks.
+- Mac x86_64/arm64 and iPhone armv7/arm64 Clang analysis. Final build/analyzer logs
+  contain no compiler warnings or analyzer diagnostics.
+- Project metadata/artwork and portable-C/native-UI boundary checks.
+
+Local ignored evidence:
+
+```text
+build/tests/offline-improvements-final-tests.log
+build/tests/offline-improvements-final-build.log
+```
+
+**Not performed:** native Mac/iPhone runs, new UI screenshot/layout/keyboard or
+accessibility checks, real Keychain deletion/profile-removal interaction, live
+Messages metadata/watch/send tests, HTTPS/Tailscale/LaunchAgent deployment,
+real attachment acquisition, and large-archive/long-duration performance tests.
+The production byte-provider integration remains absent, not merely unverified;
+no direct host-file fallback was introduced. HEIC/video/audio conversion and
+originals above 8 MB remain unsupported. Existing native results below apply to
+the earlier baseline, not these new interfaces.
+
 ## Durable sync/outbox development — November 6, 2026
 
 All new send-path coverage used synthetic data and fake RPC callers. **No real

@@ -10,12 +10,12 @@ extern NSString * const MMStoreDidChangeNotification;
  * The UI never handles C stores, HTTP, JSON, SQLite, or cancellation pointers. */
 @interface MMStore : NSObject {
   NSString *root_, *profile_, *path_, *url_, *token_, *status_, *filter_;
-  NSString *title_, *html_, *lastSync_;
+  NSString *title_, *html_, *lastSync_, *replicaIdentity_;
   NSNumber *chatID_;
   MMRows *rows_;
   NSTimer *timer_;
   void *local_, *cancel_;
-  NSUInteger generation_, displayLimit_, renderRevision_, messageOffset_;
+  NSUInteger generation_, displayLimit_, renderRevision_, messageOffset_, draftRevision_;
   BOOL demo_, busy_, invalidated_, pending_, paused_;
 }
 - (id)init;
@@ -39,8 +39,8 @@ extern NSString * const MMStoreDidChangeNotification;
 - (void)cancelSync;
 - (void)selectChat:(NSDictionary *)chat;
 - (void)setFilter:(NSString *)filter;
-/* 100-message pages. Older browsing pauses automatic sync; unavailable while
- * a worker is active. Refresh returns to the latest page. */
+/* Identity-frozen 100-message pages allow independent background sync.
+ * Explicit Refresh returns to latest; automatic refresh preserves the page. */
 - (void)showMore;
 - (void)showNewer;
 - (BOOL)canShowMore;
@@ -50,6 +50,15 @@ extern NSString * const MMStoreDidChangeNotification;
  * Demo and legacy source-only caches cannot enqueue. */
 - (BOOL)queueDraft:(NSString **)error;
 - (NSString *)outboxSummary;
+- (NSUInteger)draftRevision;
+/* Bounded local management pages; never performs networking from list cells. */
+- (NSArray *)managementItems:(NSString *)section offset:(NSUInteger)offset;
+- (NSString *)managementStatus;
+- (BOOL)managementAction:(NSString *)action identifier:(NSString *)identifier error:(NSString **)error;
+- (NSURL *)exportAttachment:(NSString *)identifier error:(NSString **)error;
+/* Explicitly confirmed by UI. Requires no worker; affects only current origin,
+ * not server-accepted operations or other profiles. Partial failures reported. */
+- (BOOL)forgetCurrentProfile:(NSString **)error;
 /* UI must first warn that an unknown outcome may already have delivered. */
 - (BOOL)retryLastSend:(NSString **)error;
 /* Settings writes are explicit. Never logs/stores the token in preferences.

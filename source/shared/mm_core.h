@@ -55,12 +55,30 @@ int mm_replica_sync(mm_store *store, const mm_connection *connection,
                      mm_error *error);
 char *mm_outbox_enqueue(mm_store *store, long long chat_id, const char *text,
                          mm_error *error);
+/* UI writes must match the generation currently displayed, even while a
+ * background resnapshot commits. NULL is reserved for non-UI callers. */
+char *mm_outbox_enqueue_expected(mm_store *store, long long chat_id,
+  const char *text, const char *generation, mm_error *error);
+int mm_save_draft_expected(mm_store *store, long long chat_id,
+  const char *text, const char *generation, mm_error *error);
 int mm_outbox_sync(mm_store *store, const mm_connection *connection,
                     mm_error *error);
 char *mm_outbox_summary(mm_store *store);
+/* Persistent freshness separates replica contact from upstream ingestion. */
+char *mm_sync_status(mm_store *store);
+char *mm_storage_status(mm_store *store);
 /* Explicit user-confirmed retry of the latest failed/unknown operation in this
  * chat and generation. Creates a NEW UUID; may duplicate an unknown send. */
 int mm_outbox_retry(mm_store *store, long long chat_id, mm_error *error);
+int mm_outbox_retry_id(mm_store *store, const char *operation_id, mm_error *error);
+/* 50-item management pages. Strings returned are owned. Action callers must
+ * confirm retry/erase/recovery intent and provide the displayed generation. */
+char *mm_manage_list(mm_store *store, const char *section, size_t offset, mm_error *error);
+int mm_manage_action(mm_store *store, const char *action, const char *id,
+  long long selected_chat, const char *generation, mm_error *error);
+char *mm_media_export(mm_store *store, const char *id, const char *variant, mm_error *error);
+char *mm_http_bytes(const mm_connection *connection, const char *path,
+  size_t *length, mm_error *error);
 
 mm_store *mm_store_open(const char *path, mm_error *error);
 void mm_store_close(mm_store *store);
@@ -92,9 +110,16 @@ long long mm_rows_index(mm_rows *rows, long long chat_id);
  * No remote resources, message-derived markup, or executable message content. */
 char *mm_render(mm_store *store, long long chat_id, size_t limit,
                 const char *title, mm_error *error);
-/* offset counts backward from newest. Serialize paging with message writes if
- * a stable multi-page browse is required; the facade pauses sync while older
- * pages are selected. Returned HTML is owned and freed with mm_free. */
+/* Device-only read marks and identity-frozen 100-message browsing pages.
+ * Network ingestion continues independently. Returning to latest clears pages. */
+int mm_mark_read(mm_store *store, long long chat_id, mm_error *error);
+int mm_mark_read_expected(mm_store *store, long long chat_id,
+  const char *generation, mm_error *error);
+int mm_browse_clear(mm_store *store, mm_error *error);
+int mm_browse_capture(mm_store *store, long long chat_id, size_t offset, mm_error *error);
+int mm_browse_has_more(mm_store *store, long long chat_id, size_t offset);
+/* Uses captured page identities when present, otherwise legacy offset paging.
+ * Returned HTML is owned and freed with mm_free. */
 char *mm_render_page(mm_store *store, long long chat_id, size_t limit,
                      size_t offset, const char *title, mm_error *error);
 #endif

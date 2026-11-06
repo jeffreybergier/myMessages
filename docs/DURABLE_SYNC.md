@@ -3,6 +3,9 @@
 This development checkout implements the replication and outbox foundations from
 `DESIGN.md`. The original v0.1 read-only API remains available. The durable server
 is explicitly opted into; sending is independently disabled by default.
+See [offline management and guarded media](OFFLINE_MANAGEMENT.md) for the newer
+health, coverage, local read, stable paging, recovery, storage and media contracts.
+Live/native follow-up validation remains deferred.
 
 **No real messages were sent, edited, deleted, or marked read in this work.** All
 send-path tests use fake RPC callers that cannot launch imsg. Live send validation
@@ -60,11 +63,12 @@ credentials. Source-only `/v1` endpoints remain read-only.
 
 | Route | Contract |
 | --- | --- |
-| `GET /v2/status` | Protocol version, server generation, sending-enabled flag |
+| `GET /v2/status` | Protocol version, generation, sending gate, redacted upstream health/coverage |
 | `GET /v2/snapshot[?token=…&offset=…]` | Consistent materialized snapshot, generation, bridging change cursor, next offset, `has_more` |
 | `GET /v2/sync?generation=…&cursor=…&wait=0..10` | At most 100 ordered changes, next cursor, `has_more`; optional long poll |
 | `POST /v2/operations` | Durably accept immutable `id`, `generation`, `chat` GUID and `text`; disabled unless sending is explicitly enabled |
 | `GET /v2/operations/{id}` | Latest durable operation state |
+| `GET /v2/media/{id}/{original\|preview}` | Authorized app-owned cached bytes; no host paths; 404 if unavailable |
 
 Records have `kind` (`chat`, `message`, `operation`), `key`, `data`, and `deleted`.
 Incremental records additionally carry a monotonic `seq`. Cursors are scoped to
@@ -102,9 +106,10 @@ Objective-C facade; UI controllers do not access C, SQLite, or HTTP directly.
   bound to their old generation; they are not sent to the replacement server.
 - First migration from the source-only cache also quarantines legacy drafts,
   because normalized conversation IDs are not source row IDs.
-- Quarantined drafts remain in the private SQLite file. **A recovery UI is not
-  implemented yet.** Back up the private cache before migration; do not downgrade
-  to the old client against the migrated cache.
+- Quarantined drafts remain in the private SQLite file and are exposed in
+  **Recovered Drafts**. Recovery appends to the selected conversation's draft
+  without sending or deleting the original. Back up before migration; do not
+  downgrade the old client against the migrated cache.
 - Once a cache has used v2, the client refuses a silent fallback to v1 at the same
   origin. Separate origins retain their existing isolated profiles.
 
@@ -147,7 +152,9 @@ queued (client) -> accepted (server) -> sending -> sent -> delivered
 - Dispatch targets an existing explicit `iMessage;…` chat GUID, requests iMessage,
   and disables SMS fallback. Arbitrary destinations/files/CLI commands are not
   exposed through the HTTP operation API.
-- Outbox counts/states are visible in the native status area. Mac's View menu and
+- The management screens expose individual operations, warned operation-specific
+  retries, copy-to-draft, and discard of never-submitted local operations only.
+  Outbox counts/states remain visible in the native status area. Mac's View menu and
   iPhone's Retry button offer an explicit retry of the selected chat's latest
   failed/unknown operation, with a duplicate-delivery warning. This creates a new
   UUID, leaves the original operation intact, and preserves the current draft.
@@ -180,6 +187,7 @@ Still unverified against the actual Messages installation:
 - Native iPhone behavior: no test phone was available.
 
 This is not an exactly-once delivery guarantee or a claim of complete upstream
-mutation replication. Attachments, per-device enrollment, HTTPS deployment,
-configurable coverage/storage policies, and local draft-recovery UI remain
-separate work.
+mutation replication. Per-device enrollment, HTTPS deployment, scoped history
+policies, and real Messages media-byte acquisition remain separate work. Media
+transport/cache/conversion has synthetic coverage only; native management and
+media UI validation is deferred. See `OFFLINE_MANAGEMENT.md` for exact limits.

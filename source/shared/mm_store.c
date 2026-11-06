@@ -222,12 +222,23 @@ int mm_sync(mm_store *store, const mm_connection *connection,
   json = mm_http_get(connection, "/v2/status", error);
   if (json) {
     int sending;
-    root = cJSON_ParseWithOpts(json, NULL, 1); free(json);
+    root = cJSON_ParseWithOpts(json, NULL, 1);
     sending = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(root, "sending_enabled"));
     cJSON_Delete(root);
-    if (!mm_replica_sync(store, connection, error)) return 0;
+    ok = mm_replica_sync(store, connection, error);
+    if (ok) ok = mm_sync_record(store, json, error);
+    if (ok) {
+      char *identity = mm_replica_identity(store);
+      root = cJSON_ParseWithOpts(json, NULL, 1);
+      if (!identity || strcmp(identity, mm_json_string(root, "generation"))) {
+        mm_free(identity); cJSON_Delete(root); free(json); return 1;
+      }
+      mm_free(identity); cJSON_Delete(root);
+    }
+    free(json);
+    if (!ok) return 0;
     if (sending && !mm_outbox_sync(store, connection, error)) return 0;
-    return 1;
+    return mm_media_sync(store, connection, error);
   }
   if (!error || error->code != 404) return 0;
   {
@@ -325,7 +336,10 @@ mm_chat *mm_rows_page(mm_rows *rows, size_t offset, size_t limit,
   items = calloc(limit, sizeof(*items));
   if (!items) goto failed;
   if (ai_query_snapshot_prepare(rows->snapshot,
-    "SELECT id,title,updated,unread,COALESCE((SELECT substr(text,1,180) FROM messages m WHERE m.chat_id=c.id "
+    "SELECT id,title,updated,CASE WHEN EXISTS(SELECT 1 FROM read_positions WHERE chat_id=c.id) "
+    "THEN (SELECT count(*) FROM messages m JOIN read_positions p ON p.chat_id=m.chat_id "
+    "WHERE m.chat_id=c.id AND m.outgoing=0 AND (m.created,m.id)>(p.created,p.id)) ELSE unread END,"
+    "COALESCE((SELECT substr(text,1,180) FROM messages m WHERE m.chat_id=c.id "
     "ORDER BY created DESC,id DESC LIMIT 1),'Open to download messages') FROM chats c "
     "WHERE title LIKE ? ORDER BY updated DESC,id DESC LIMIT ? OFFSET ?", &statement) != SQLITE_OK) goto failed;
   sqlite3_bind_text(statement, 1, rows->filter, -1, SQLITE_TRANSIENT);

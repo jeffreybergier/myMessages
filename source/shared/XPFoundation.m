@@ -31,4 +31,18 @@
   return YES;
 #endif
 }
+- (BOOL)XP_removePrivateDirectory:(NSString *)path;
+{
+#if TARGET_OS_IPHONE || MAC_OS_X_VERSION_MIN_REQUIRED >= 1050
+  return [self removeItemAtPath:path error:NULL];
+#else
+  SEL modern = @selector(removeItemAtPath:error:);
+  if ([self respondsToSelector:modern]) {
+    BOOL (*removeItem)(id, SEL, NSString *, NSError **) =
+      (BOOL (*)(id, SEL, NSString *, NSError **))[self methodForSelector:modern];
+    return removeItem(self, modern, path, NULL);
+  }
+  return [self removeFileAtPath:path handler:nil];
+#endif
+}
 @end

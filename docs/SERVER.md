@@ -5,6 +5,11 @@ The `/v1` API and default source-only launch mode retain those boundaries.
 For the opt-in normalized store, `/v2` replication API, and independently gated
 outbox, see [DURABLE_SYNC.md](DURABLE_SYNC.md). Real sending has not been tested.
 See the [client README](../README.md) and [DESIGN.md](../DESIGN.md) for scope.
+The implementation/dependency descriptions below record the historical PoC.
+The current binary also links the Go SQLite driver, even in source-only mode;
+current `/v2` health and media behavior is documented in
+[OFFLINE_MANAGEMENT.md](OFFLINE_MANAGEMENT.md). No new live access or deployment
+validation was performed for that follow-up.
 
 The **read-only server proof of concept** was implemented to
 answer one question: can a server read chats and history by launching the

@@ -10,6 +10,10 @@ No real messages were sent, edited, deleted, or marked read during development.
 Send-path tests use synthetic upstreams; real sending must be verified later
 with the owner. See [durable sync and outbox details](docs/DURABLE_SYNC.md),
 including migration precautions, safe startup, and remaining upstream limits.
+The offline-management follow-up adds health/coverage reporting, local read
+positions, stable browsing, outbox/draft recovery interfaces, and guarded media
+caching. See [offline management and media](docs/OFFLINE_MANAGEMENT.md).
+**This follow-up has not been validated against live Messages or native devices.**
 
 ## What works
 
@@ -21,8 +25,16 @@ including migration precautions, safe startup, and remaining upstream limits.
 - Persistent client/server outboxes, idempotent acceptance, conservative unknown
   outcomes, explicit warned retries, and a separate real-sending enable flag.
 - Local SQLite browsing without the server; network failures preserve the cache.
-- Automatic refresh every 20 seconds while active. Browsing older pages pauses
-  automatic sync; returning to the latest page or Refresh resumes it.
+- Automatic refresh every 20 seconds while active, including while reading older
+  pages. Captured message identities preserve older pages during arrivals/backfill.
+- Separate replica-contact and upstream-ingestion status, persisted freshness,
+  explicit downloaded-history coverage, and device-only read positions.
+- Native Outbox/Recovery/Storage screens with operation-specific retry, safe
+  discard, copy-to-draft, quarantined-draft recovery, and confirmed profile removal.
+- Normalized participants/reactions/attachment metadata, authorized media serving,
+  JPEG previews, on-demand originals, pinning and configurable client budgets.
+  **Live attachment byte acquisition remains unavailable in the imsg-only adapter;
+  the byte pipeline is exercised with synthetic providers, not host-file access.**
 - A portable C core for HTTP, JSON, transactions, paging, drafts, and safe HTML.
   The core is tested on Linux and contains no Apple/Darwin framework dependencies.
 - Narrow Objective-C facades around C. AppKit/shared Objective-C use MRC;
@@ -142,7 +154,11 @@ python3 -B tools/test_live_read.py --host x4-vm \
 
 ## Validation
 
-| Target | Result |
+Current follow-up checks and deferred coverage are in
+[VALIDATION.md](docs/VALIDATION.md). The native results below are from the earlier
+baseline, **not validation of the new management/media interfaces**.
+
+| Target | Earlier baseline result |
 | --- | --- |
 | Tiger 10.4.11 / PowerPC (`x4-vm`) | Native app, drafts/filtering, close/reopen, synthetic screenshots inspected; real read-only sync and offline GUI restart passed |
 | Mavericks 10.9.5 / x86_64 (`x9-vm`) | Same native checks passed |
@@ -159,9 +175,11 @@ Compiler deployment floors are not claims of native compatibility on every OS.
 
 ## Remaining limitations (including legacy v0.1 mode)
 
-- **No attachments/previews, typing, reactions UI, read-receipt mutations,
-  enrollment/revocation, or permanent server service.** Durable sync/outbox code
-  is now implemented behind the opt-in server mode, but real sending is untested.
+- **No production attachment-byte provider, HEIC/video/audio conversion, typing,
+  Apple read-receipt mutations, enrollment/revocation, or permanent service.**
+  JPEG/PNG/GIF preview conversion and media transport have synthetic coverage;
+  originals are bounded to 8 MB. Metadata-only upstream files are explicitly
+  unavailable, not opened by the server. Real sending remains untested.
 - The server has one token, not the planned independently revocable device tokens.
 - In legacy source-only mode, sync downloads up to 100 recent conversations. For a selected conversation,
   it seeds 100 recent messages and backfills at most four 100-message source
@@ -177,7 +195,10 @@ Compiler deployment floors are not claims of native compatibility on every OS.
   and recovery instructions before enabling v2 on an existing cache.
 - Timestamps are presented in UTC. Search filters conversations, not message text.
 - Cached text/drafts are private files, **not encrypted at rest**. Tokens use
-  Keychain. No cache-retention/pruning or backup UI is implemented yet.
+  Keychain. Media has a configurable payload budget with protected pins; text,
+  drafts and operations are not automatically pruned. A confirmed per-origin
+  removal action exists; backup/encryption UI and scoped history-download policy
+  remain future work. Back up private profiles before migration or removal.
 - iOS is phone-only/portrait. Device UI, keyboard, Keychain, launch artwork,
   memory behavior, and networking need validation on actual hardware.
 

@@ -1,9 +1,11 @@
 #import "MMWindow.h"
 #import "MMStore.h"
+#import "MMManagement.h"
 
 @interface MMAppDelegate : NSObject <XPApplicationDelegate> {
   MMStore *store_;
   MMWindow *window_;
+  MMManagement *management_;
 }
 @end
 @implementation MMAppDelegate
@@ -66,6 +68,12 @@
     [alert addButtonWithTitle:@"OK"]; [alert runModal];
   }
 }
+- (void)showManagement:(id)sender;
+{
+  (void)sender;
+  if (!management_) management_ = [[MMManagement alloc] initWithStore:store_];
+  [management_ showWindow:self];
+}
 - (void)showSettings:(id)sender;
 {
   [window_ showSettings:sender];
@@ -81,7 +89,7 @@
 - (void)dealloc;
 {
   [NSObject cancelPreviousPerformRequestsWithTarget:self];
-  [store_ invalidate]; [window_ release]; [store_ release]; [super dealloc];
+  [store_ invalidate]; [management_ close]; [management_ release]; [window_ release]; [store_ release]; [super dealloc];
 }
 @end
 
@@ -113,6 +121,7 @@ int main(void)
   item = [menu addItemWithTitle:@"View" action:NULL keyEquivalent:@""]; [menu setSubmenu:view forItem:item];
   [[view addItemWithTitle:@"Refresh" action:@selector(refresh:) keyEquivalent:@"r"] setTarget:delegate];
   [[view addItemWithTitle:@"Offline Demo" action:@selector(showDemo:) keyEquivalent:@"d"] setTarget:delegate];
+  [[view addItemWithTitle:@"Outbox, Recovery & Storage…" action:@selector(showManagement:) keyEquivalent:@"o"] setTarget:delegate];
   [[view addItemWithTitle:@"Retry Last Failed/Unknown Send…" action:@selector(retryLastSend:) keyEquivalent:@""] setTarget:delegate];
   [app setMainMenu:menu]; [application release]; [edit release]; [view release]; [menu release];
   [app setDelegate:delegate]; [app run]; [app setDelegate:nil]; [delegate release]; [pool drain];

@@ -115,8 +115,8 @@ static int progress(void *context, curl_off_t a, curl_off_t b,
   (void)a; (void)b; (void)c; (void)d;
   return mm_cancelled(context);
 }
-char *mm_http_request(const mm_connection *connection, const char *path,
-                      const char *body, mm_error *error)
+static char *request_bytes(const mm_connection *connection, const char *path,
+                      const char *body, size_t *length_out, mm_error *error)
 {
   CURL *curl;
   CURLcode result;
@@ -173,12 +173,26 @@ char *mm_http_request(const mm_connection *connection, const char *path,
     if (mm_cancelled(connection->cancel)) message = "Sync cancelled. Cached messages remain available.";
     else if (buffer.failed) message = "The server response exceeded the safe size limit.";
     else if (status == 401 || status == 403) message = "Authentication failed. Check the server token in Settings.";
-    else if (status == 503) message = "The server cannot access Messages in its current launch context.";
+    else if (status == 400 || status == 413 || status == 422) message = "The server rejected this request. Review the operation in Outbox.";
+    else if (status == 409) message = "Operation identity conflict. Inspect Outbox; do not blindly retry.";
+    else if (status == 503) message = "The requested server service is unavailable. Cached messages remain available.";
     else if (result == CURLE_PEER_FAILED_VERIFICATION) message = "The server certificate could not be verified.";
     else if (status >= 300 && status < 400) message = "Server redirects are not allowed. Check the configured origin.";
     mm_error_set(error, status ? (int)status : 2, message); free(buffer.data); return NULL;
   }
+  if (length_out) *length_out = buffer.size;
   return buffer.data;
+}
+char *mm_http_request(const mm_connection *connection, const char *path,
+  const char *body, mm_error *error)
+{
+  return request_bytes(connection, path, body, NULL, error);
+}
+char *mm_http_bytes(const mm_connection *connection, const char *path,
+  size_t *length, mm_error *error)
+{
+  *length = 0;
+  return request_bytes(connection, path, NULL, length, error);
 }
 char *mm_http_get(const mm_connection *connection, const char *path,
                   mm_error *error)

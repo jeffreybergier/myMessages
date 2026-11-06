@@ -6,7 +6,9 @@
   UITextView *draft_;
   UILabel *status_, *draftLabel_;
   UIAlertView *confirmation_;
-  NSUInteger revision_;
+  NSUInteger revision_, draftRevision_;
+  NSNumber *shownChat_;
+  NSArray *historyButtons_;
   CGFloat keyboardTop_;
 }
 - (id)initWithStore:(MMStore *)store;
