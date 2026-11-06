@@ -1,7 +1,9 @@
 # myMessages Design
 
-Status: full-system architecture proposal. A limited CLI-only, read-only server
-PoC is implemented; see [README.md](README.md) for its scope and validation.
+Status: full-system architecture proposal. A read-only v0.1 client/server
+milestone is implemented; see [README.md](README.md) for actual scope and
+[validation results](docs/VALIDATION.md). Sending, complete replication, HTTPS
+serving and per-device enrollment below are planned, not implemented.
 
 ## Purpose
 

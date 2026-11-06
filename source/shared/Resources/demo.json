@@ -1,0 +1,340 @@
+{
+  "chats": [
+    {
+      "id": 101,
+      "display_name": "Alex Morgan",
+      "name": "Alex Morgan",
+      "identifier": "demo-101",
+      "service": "iMessage",
+      "last_message_at": "2026-11-06T09:34:00Z",
+      "unread_count": 0
+    },
+    {
+      "id": 102,
+      "display_name": "Weekend plans",
+      "name": "Weekend plans",
+      "identifier": "demo-102",
+      "service": "iMessage",
+      "last_message_at": "2026-11-05T09:28:00Z",
+      "unread_count": 2
+    },
+    {
+      "id": 103,
+      "display_name": "Sam Rivera",
+      "name": "Sam Rivera",
+      "identifier": "demo-103",
+      "service": "iMessage",
+      "last_message_at": "2026-11-04T09:24:00Z",
+      "unread_count": 1
+    },
+    {
+      "id": 104,
+      "display_name": "旅のメモ",
+      "name": "旅のメモ",
+      "identifier": "demo-104",
+      "service": "iMessage",
+      "last_message_at": "2026-11-03T09:24:00Z",
+      "unread_count": 0
+    },
+    {
+      "id": 105,
+      "display_name": "Studio",
+      "name": "Studio",
+      "identifier": "demo-105",
+      "service": "iMessage",
+      "last_message_at": "2026-11-02T09:24:00Z",
+      "unread_count": 0
+    },
+    {
+      "id": 106,
+      "display_name": "Long messages",
+      "name": "Long messages",
+      "identifier": "demo-106",
+      "service": "iMessage",
+      "last_message_at": "2026-11-01T09:24:00Z",
+      "unread_count": 0
+    }
+  ],
+  "histories": [
+    {
+      "chat_id": 101,
+      "messages": [
+        {
+          "id": 10101,
+          "chat_id": 101,
+          "guid": "demo-10101",
+          "sender": "Alex Morgan",
+          "text": "Morning! Is the old PowerBook coming to the café?",
+          "is_from_me": false,
+          "created_at": "2026-11-06T09:20:00Z",
+          "attachments": []
+        },
+        {
+          "id": 10102,
+          "chat_id": 101,
+          "guid": "demo-10102",
+          "sender": "You",
+          "text": "Of course. It still has the best keyboard.",
+          "is_from_me": true,
+          "created_at": "2026-11-06T09:22:00Z",
+          "attachments": []
+        },
+        {
+          "id": 10103,
+          "chat_id": 101,
+          "guid": "demo-10103",
+          "sender": "Alex Morgan",
+          "text": "A laptop from 2005, messages from today. I like it.",
+          "is_from_me": false,
+          "created_at": "2026-11-06T09:24:00Z",
+          "attachments": []
+        },
+        {
+          "id": 10104,
+          "chat_id": 101,
+          "guid": "demo-10104",
+          "sender": "You",
+          "text": "The Mac at home does the talking. This one keeps a local copy.",
+          "is_from_me": true,
+          "created_at": "2026-11-06T09:26:00Z",
+          "attachments": []
+        },
+        {
+          "id": 10105,
+          "chat_id": 101,
+          "guid": "demo-10105",
+          "sender": "Alex Morgan",
+          "text": "So I can still read everything when the Wi-Fi disappears?",
+          "is_from_me": false,
+          "created_at": "2026-11-06T09:28:00Z",
+          "attachments": []
+        },
+        {
+          "id": 10106,
+          "chat_id": 101,
+          "guid": "demo-10106",
+          "sender": "You",
+          "text": "Exactly. Downloaded conversations stay right here.",
+          "is_from_me": true,
+          "created_at": "2026-11-06T09:30:00Z",
+          "attachments": []
+        },
+        {
+          "id": 10107,
+          "chat_id": 101,
+          "guid": "demo-10107",
+          "sender": "Alex Morgan",
+          "text": "Perfect. Table by the window, 10:30?",
+          "is_from_me": false,
+          "created_at": "2026-11-06T09:32:00Z",
+          "attachments": []
+        },
+        {
+          "id": 10108,
+          "chat_id": 101,
+          "guid": "demo-10108",
+          "sender": "You",
+          "text": "See you there! ☕",
+          "is_from_me": true,
+          "created_at": "2026-11-06T09:34:00Z",
+          "attachments": []
+        }
+      ]
+    },
+    {
+      "chat_id": 102,
+      "messages": [
+        {
+          "id": 10201,
+          "chat_id": 102,
+          "guid": "demo-10201",
+          "sender": "Weekend plans",
+          "text": "Maya: The forecast looks good for Saturday.",
+          "is_from_me": false,
+          "created_at": "2026-11-05T09:20:00Z",
+          "attachments": []
+        },
+        {
+          "id": 10202,
+          "chat_id": 102,
+          "guid": "demo-10202",
+          "sender": "You",
+          "text": "Let's take the coastal trail. I'll bring a camera.",
+          "is_from_me": true,
+          "created_at": "2026-11-05T09:22:00Z",
+          "attachments": []
+        },
+        {
+          "id": 10203,
+          "chat_id": 102,
+          "guid": "demo-10203",
+          "sender": "Weekend plans",
+          "text": "Noah: I'll bring lunch. Any requests?",
+          "is_from_me": false,
+          "created_at": "2026-11-05T09:24:00Z",
+          "attachments": []
+        },
+        {
+          "id": 10204,
+          "chat_id": 102,
+          "guid": "demo-10204",
+          "sender": "You",
+          "text": "Something that fits in a backpack!",
+          "is_from_me": true,
+          "created_at": "2026-11-05T09:26:00Z",
+          "attachments": []
+        },
+        {
+          "id": 10205,
+          "chat_id": 102,
+          "guid": "demo-10205",
+          "sender": "Weekend plans",
+          "text": "Maya: Meet at the station at 9?",
+          "is_from_me": false,
+          "created_at": "2026-11-05T09:28:00Z",
+          "attachments": []
+        }
+      ]
+    },
+    {
+      "chat_id": 103,
+      "messages": [
+        {
+          "id": 10301,
+          "chat_id": 103,
+          "guid": "demo-10301",
+          "sender": "Sam Rivera",
+          "text": "The little iMac is back on the network.",
+          "is_from_me": false,
+          "created_at": "2026-11-04T09:20:00Z",
+          "attachments": []
+        },
+        {
+          "id": 10302,
+          "chat_id": 103,
+          "guid": "demo-10302",
+          "sender": "You",
+          "text": "Nice! Did the new cable fix it?",
+          "is_from_me": true,
+          "created_at": "2026-11-04T09:22:00Z",
+          "attachments": []
+        },
+        {
+          "id": 10303,
+          "chat_id": 103,
+          "guid": "demo-10303",
+          "sender": "Sam Rivera",
+          "text": "Yes. Sometimes the simplest fix is the right one.",
+          "is_from_me": false,
+          "created_at": "2026-11-04T09:24:00Z",
+          "attachments": []
+        }
+      ]
+    },
+    {
+      "chat_id": 104,
+      "messages": [
+        {
+          "id": 10401,
+          "chat_id": 104,
+          "guid": "demo-10401",
+          "sender": "旅のメモ",
+          "text": "週末はどこに行きましょうか？",
+          "is_from_me": false,
+          "created_at": "2026-11-03T09:20:00Z",
+          "attachments": []
+        },
+        {
+          "id": 10402,
+          "chat_id": 104,
+          "guid": "demo-10402",
+          "sender": "You",
+          "text": "海を見に行きたいです。",
+          "is_from_me": true,
+          "created_at": "2026-11-03T09:22:00Z",
+          "attachments": []
+        },
+        {
+          "id": 10403,
+          "chat_id": 104,
+          "guid": "demo-10403",
+          "sender": "旅のメモ",
+          "text": "いいですね！写真も撮りましょう。",
+          "is_from_me": false,
+          "created_at": "2026-11-03T09:24:00Z",
+          "attachments": []
+        }
+      ]
+    },
+    {
+      "chat_id": 105,
+      "messages": [
+        {
+          "id": 10501,
+          "chat_id": 105,
+          "guid": "demo-10501",
+          "sender": "Studio",
+          "text": "New mockups are ready for a look.",
+          "is_from_me": false,
+          "created_at": "2026-11-02T09:20:00Z",
+          "attachments": []
+        },
+        {
+          "id": 10502,
+          "chat_id": 105,
+          "guid": "demo-10502",
+          "sender": "You",
+          "text": "Keep the interface simple: conversations on the left, messages on the right.",
+          "is_from_me": true,
+          "created_at": "2026-11-02T09:22:00Z",
+          "attachments": []
+        },
+        {
+          "id": 10503,
+          "chat_id": 105,
+          "guid": "demo-10503",
+          "sender": "Studio",
+          "text": "Agreed. Good typography beats extra controls.",
+          "is_from_me": false,
+          "created_at": "2026-11-02T09:24:00Z",
+          "attachments": []
+        }
+      ]
+    },
+    {
+      "chat_id": 106,
+      "messages": [
+        {
+          "id": 10601,
+          "chat_id": 106,
+          "guid": "demo-10601",
+          "sender": "Long messages",
+          "text": "A longer note to check wrapping on a small screen. Messages should remain readable without horizontal scrolling, whether this is a PowerPC Mac or an older iPhone.\n\nLine breaks stay intact, too.",
+          "is_from_me": false,
+          "created_at": "2026-11-01T09:20:00Z",
+          "attachments": []
+        },
+        {
+          "id": 10602,
+          "chat_id": 106,
+          "guid": "demo-10602",
+          "sender": "You",
+          "text": "HTML is text here: <script>alert('not executed')</script> & <b>not markup</b>.",
+          "is_from_me": true,
+          "created_at": "2026-11-01T09:22:00Z",
+          "attachments": []
+        },
+        {
+          "id": 10603,
+          "chat_id": 106,
+          "guid": "demo-10603",
+          "sender": "Long messages",
+          "text": "",
+          "is_from_me": false,
+          "created_at": "2026-11-01T09:24:00Z",
+          "attachments": []
+        }
+      ]
+    }
+  ]
+}

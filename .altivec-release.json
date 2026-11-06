@@ -1,0 +1,54 @@
+{
+  "schema_version": 1,
+  "app_name": "myMessages",
+  "version": {
+    "source": "VERSION",
+    "format": "text",
+    "plists": [
+      "source/macOS/Info.plist",
+      "source/iOS/Info.plist"
+    ],
+    "keys": [
+      "CFBundleShortVersionString",
+      "CFBundleVersion"
+    ]
+  },
+  "targets": [
+    {
+      "name": "macOS",
+      "workdir": ".",
+      "build": [
+        {
+          "exec": "make",
+          "args": [
+            "macOS-release"
+          ]
+        }
+      ],
+      "artifacts": [
+        {
+          "path": "build/macOS/release/myMessages/myMessages.zip",
+          "asset_name": "myMessages-{version}-macOS.zip"
+        }
+      ]
+    },
+    {
+      "name": "iOS",
+      "workdir": ".",
+      "build": [
+        {
+          "exec": "make",
+          "args": [
+            "iOS-release"
+          ]
+        }
+      ],
+      "artifacts": [
+        {
+          "path": "build/iOS/release/myMessages/myMessages.ipa",
+          "asset_name": "myMessages-{version}-iOS.ipa"
+        }
+      ]
+    }
+  ]
+}

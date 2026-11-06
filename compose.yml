@@ -1,0 +1,26 @@
+services:
+  altivec:
+    image: ${ALTIVEC_IMAGE:-ghcr.io/jeffreybergier/altivec-intelligence:latest}
+    working_dir: /repo/user
+    volumes:
+      - .:/repo/user
+      - ~/.altivec:/root
+      - sdk-legacy:/osxcross/legacy/target/SDK
+      - sdk-modern:/osxcross/modern/SDK
+  altivec-sdk:
+    profiles: [tools]
+    image: ${ALTIVEC_IMAGE:-ghcr.io/jeffreybergier/altivec-intelligence:latest}
+    working_dir: /repo/user
+    entrypoint: altivec-sdk
+    volumes:
+      - .:/repo/user
+      - ~/.altivec:/root
+      - sdk-legacy:/osxcross/legacy/target/SDK
+      - sdk-modern:/osxcross/modern/SDK
+volumes:
+  sdk-legacy:
+    external: true
+    name: ${ALTIVEC_LEGACY_VOLUME:-enil_altivec-sdk-legacy}
+  sdk-modern:
+    external: true
+    name: ${ALTIVEC_MODERN_VOLUME:-enil_altivec-sdk-modern}

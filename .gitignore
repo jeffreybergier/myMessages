@@ -1,3 +1,7 @@
 /build/
 /.local/
 .DS_Store
+/.build.altivec-locks/
+/.altivec-sdk/
+__pycache__/
+*.pyc

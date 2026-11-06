@@ -1,0 +1,80 @@
+#ifndef MM_CORE_H
+#define MM_CORE_H
+#include <stddef.h>
+
+/* Portable C boundary. All returned strings/rows are owned; use the matching
+ * free function. Stores and snapshots are serialized by their caller. No Apple
+ * framework or system Messages database is used anywhere in this library. */
+typedef struct mm_store mm_store;
+typedef struct mm_rows mm_rows;
+typedef struct mm_cancel mm_cancel;
+typedef struct {
+  int code;
+  char message[256];
+} mm_error;
+typedef struct {
+  const char *url;
+  const char *token;
+  const char *ca_file;
+  mm_cancel *cancel;
+} mm_connection;
+typedef struct {
+  long long id;
+  char *title;
+  char *preview;
+  char *updated;
+  int unread;
+} mm_chat;
+
+/* Initialize once before worker threads; no corresponding cleanup is needed
+ * until every network worker has stopped. */
+int mm_initialize(void);
+void mm_free(void *value);
+void mm_error_set(mm_error *error, int code, const char *message);
+mm_cancel *mm_cancel_new(void);
+void mm_cancel_set(mm_cancel *cancel, int value);
+int mm_cancelled(mm_cancel *cancel);
+void mm_cancel_free(mm_cancel *cancel);
+/* Requires an origin URL, no credentials/query/fragment/path. HTTP is accepted
+ * only for literal loopback hosts; HTTPS always verifies host and certificate. */
+int mm_validate_connection(const mm_connection *connection, mm_error *error);
+void mm_endpoint_key(const char *url, char output[65]);
+char *mm_http_get(const mm_connection *connection, const char *path,
+                  mm_error *error);
+
+mm_store *mm_store_open(const char *path, mm_error *error);
+void mm_store_close(mm_store *store);
+int mm_import_chats(mm_store *store, const char *json, mm_error *error);
+/* A source page's messages and cursor commit atomically. Recent-history seeds
+ * deliberately do not advance the archive cursor. Source resets/deletions are
+ * not inferred by this v0.1 client. */
+int mm_import_messages(mm_store *store, long long chat_id, const char *json,
+                        int source_page, mm_error *error);
+int mm_seed(mm_store *store, const char *json, mm_error *error);
+int mm_sync(mm_store *store, const mm_connection *connection,
+            long long chat_id, mm_error *error);
+long long mm_message_count(mm_store *store, long long chat_id);
+long long mm_cursor(mm_store *store, long long chat_id);
+char *mm_draft(mm_store *store, long long chat_id);
+int mm_save_draft(mm_store *store, long long chat_id, const char *text,
+                  mm_error *error);
+
+/* Read-only snapshots use Altivec's ai_query_snapshot. A snapshot retains one
+ * SQLite view; replace promptly after sync to release old WAL history. */
+mm_rows *mm_rows_open(const char *path, const char *filter, mm_error *error);
+void mm_rows_close(mm_rows *rows);
+size_t mm_rows_count(mm_rows *rows);
+mm_chat *mm_rows_page(mm_rows *rows, size_t offset, size_t limit,
+                      size_t *count, mm_error *error);
+void mm_chats_free(mm_chat *chats, size_t count);
+long long mm_rows_index(mm_rows *rows, long long chat_id);
+/* Returns bounded, fully escaped HTML for the newest limit messages (1..1000).
+ * No remote resources, message-derived markup, or executable message content. */
+char *mm_render(mm_store *store, long long chat_id, size_t limit,
+                const char *title, mm_error *error);
+/* offset counts backward from newest. Serialize paging with message writes if
+ * a stable multi-page browse is required; the facade pauses sync while older
+ * pages are selected. Returned HTML is owned and freed with mm_free. */
+char *mm_render_page(mm_store *store, long long chat_id, size_t limit,
+                     size_t offset, const char *title, mm_error *error);
+#endif

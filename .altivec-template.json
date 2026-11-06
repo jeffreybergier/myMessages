@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "template_version": "1.0.0",
+  "template": "cocoa-shared",
+  "name": "myMessages",
+  "bundle_id": "com.jeffburg.myMessages",
+  "platforms": [
+    "macOS",
+    "iOS"
+  ],
+  "mac_archs": "full",
+  "ios_package": "ipa",
+  "backend": "container",
+  "support_profile": "legacy-phone"
+}

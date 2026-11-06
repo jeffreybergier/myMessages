@@ -1,0 +1,58 @@
+# First client implementation
+
+## Scope and guardrails
+
+- Use generated Altivec `cocoa-shared` starter; ENIL is architectural/UI inspiration.
+- Portable C owns HTTP, JSON, SQLite, synchronization, and HTML rendering.
+- Narrow Objective-C model facade; no C engine/JSON/SQL in UI controllers.
+- MRC shared/macOS; ARC UIKit; no object dot syntax.
+- Never send, edit, delete, or mark real Messages read during development.
+- Read-only v0.1 is the first runnable milestone; explicitly document unsupported
+  sending/media/full replication rather than quietly treating them as complete.
+- Default offline cache; retain data on failures. Credentials in Keychain.
+- Use fixture data for screenshots and all mutation-related tests.
+
+## Plan
+
+1. Scaffold Altivec products and portable tests.
+2. Implement portable client store, bounded sync, safe rendering, fixtures.
+3. Implement Objective-C facade and native Mac/iPhone interfaces.
+4. Run host checks, all six architecture builds, Clang analysis, package checks.
+5. Run native read-only/offline tests on Tiger PPC and Mavericks x86_64.
+6. Capture and inspect synthetic-data UI screenshots; fix issues.
+7. Document limitations/results and make local commits. Never push.
+
+## Baseline
+
+- Host server PoC already reads through `imsg rpc` only; works in SSH/tmux.
+- Independent LaunchAgent permissions are deferred by the user.
+- x4-vm: Mac OS X 10.4.11, PowerPC. x9-vm: 10.9.5, x86_64.
+- No iPhone available; iOS validation must be described as cross-build only.
+- Starter generated with `altivec-app new`, then moved outside BUILD_ROOT to
+  `/tmp/myMessages-starter-20261106`; the engine rejects source inside build/.
+- Existing ENIL SDK volumes contain all three SDKs; engine is not modified.
+
+## Completed — November 6, 2026
+
+- Native Mac and iPhone interfaces over a portable C/SQLite/libcurl/cJSON core.
+- Replay-safe transactions; separate recent seeding and archive checkpoints;
+  frozen chat snapshots, 100-message history pages, local drafts, safe HTML.
+- Shared MRC facades with main-thread notifications, worker cancellation,
+  generations, per-origin profiles and explicit Keychain settings.
+- Synthetic fixture suite, 10,000-chat paging checks, loopback HTTP integration,
+  ASan/UBSan, and Go race tests passed.
+- Clean debug/release builds: all four Mac and both iPhone architectures.
+  Final build log contains zero compiler warnings. Both configurations' archives
+  passed slice, metadata, resource, entitlement and deployment-floor inspection.
+- Clang analysis: x86_64/arm64 Mac and armv7/arm64 iPhone; zero diagnostics.
+- Both VMs: release UI/filter/draft/close-reopen checks, synthetic screenshots,
+  real read-only CLI and native UI sync, then offline restarts passed.
+- Live tests downloaded 62 conversations and 162 messages in the sampled chat
+  on each VM. Temporary live caches/tokens were deleted; only counts retained.
+- Inspected both main-window and settings screenshots on Tiger and Mavericks.
+  Fixed Tiger NSString compatibility, font registration, application-menu setup,
+  icon rendering, and the SSH bootstrap-namespace lifetime in the test runner.
+- No Messages mutations, TCC changes, public listener, permanent service, engine
+  changes, or pushes. No iPhone/device or native i386/arm64 Mac validation.
+- Current scope/limitations are in README.md; detailed evidence/paths are in
+  docs/VALIDATION.md. Full-system DESIGN.md remains explicitly prospective.

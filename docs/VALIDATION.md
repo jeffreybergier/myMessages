@@ -1,0 +1,144 @@
+# v0.1.0 validation — November 6, 2026
+
+These are observations from this checkout, not universal compatibility claims.
+The working host is macOS 15.7.3 / arm64 with `imsg` 0.17.0. The server was run
+from the existing SSH/tmux context. No additional permissions were granted.
+
+## Automated checks
+
+- Portable C compiled as C99 with `-Wall -Wextra -Wpedantic -Werror` on Linux.
+- Transaction rollback on invalid pages; idempotent message replay; atomic source
+  checkpoints; recent-history seeding independent of archive cursors.
+- Snapshot isolation, filter/index lookups, bounded row materialization over
+  10,000 additional synthetic chats, and bounded older-message rendering.
+- Draft persistence, cache reopening, HTML escaping, URL validation and cancellation.
+- Real libcurl → synthetic loopback HTTP → JSON → SQLite integration, repeated
+  sync, authentication failure and offline reopening.
+- AddressSanitizer/UndefinedBehaviorSanitizer: passed, no findings.
+- Go server race tests, formatting/vet, read-only access probe and HTTP smoke.
+- Project metadata, portable-C/UI boundary, artwork, plist/resource checks.
+
+Local log: `build/logs/host-final.log`. Sanitizer results are in
+`build/logs/analyze-arm64-sanitize.log`.
+
+## Cross-build and package inspection
+
+Clean debug **and** release builds passed:
+
+| Product | Architectures | Compiler deployment floors |
+| --- | --- | --- |
+| Mac app and native probe | ppc, i386, x86_64, arm64 | 10.4, 10.4, 10.9, 11.0 |
+| iPhone app | armv7, arm64 | iOS 5.0, iOS 7.0 |
+
+The final clean build log contains **zero GCC/Clang compiler warnings**, including
+zero non-deprecation warnings. Project compilation uses `-Werror` in addition to
+Altivec's normal warning flags. No engine changes or blanket warning suppression
+were added to achieve this.
+
+Both configurations' four app archives passed shared Make validation and
+`tools/check-artifacts.py`: slices, minimum deployment load commands, system-only
+dynamic dependencies, identifiers, executable symbols, resource declarations,
+archive integrity and executable entitlements.
+
+Local log: `build/logs/build-final.log`. Packages:
+
+```text
+build/macOS/{debug,release}/myMessages/myMessages.zip
+build/iOS/{debug,release}/myMessages/myMessages.ipa
+```
+
+Matching debug information/intermediates remain under `build/`. The iPhone IPA
+uses the generated development/ad-hoc packaging flow; this is not an App Store
+or provisioning/deployment validation.
+
+## Static analysis
+
+Clang analyzed the app sources and native probe:
+
+- Mac x86_64 and arm64.
+- iPhone armv7 and arm64.
+- 25 plist reports per pass; **zero diagnostics** in either pass.
+
+Local logs: `build/logs/analyze-final.log` and
+`build/logs/analyze-arm64-sanitize.log`. Reports under `build/analyze/` contain the
+last (arm64) pass; logs retain both architecture selections. GCC legacy slices
+were compiled, not run through a nonexistent GCC equivalent of Clang analysis.
+
+## Native Mac checks
+
+| Check | x4-vm | x9-vm |
+| --- | --- | --- |
+| OS / running architecture | Mac OS X 10.4.11 / PowerPC | OS X 10.9.5 / x86_64 |
+| Release C cache/import/render probe | Passed | Passed |
+| Cache survives separate offline process | Passed | Passed |
+| Native app launch | Passed | Passed |
+| Per-chat draft isolation through Objective-C facade | Passed | Passed |
+| Conversation filtering and restoring the list | Passed | Passed |
+| Window close/reopen | Passed | Passed |
+| Main and Settings screenshots captured and inspected | Passed | Passed |
+| Real server → C probe, over SSH | Passed | Passed |
+| Real server → native GUI/model/worker/cache | Passed | Passed |
+| GUI restart after server and tunnel stop | Passed | Passed |
+
+The live test observed 62 conversations and 162 downloaded messages in the
+sampled conversation on each VM, through both the C probe and actual GUI/model.
+That is a bounded sample, not proof of a complete archive. Reports contain only
+counts/booleans. Temporary live caches, HTML, configuration files and credentials
+were deleted; no real-message screenshots were taken. Apps, server subprocesses
+and SSH tunnels created by the tests were stopped.
+
+### Screenshots inspected
+
+All of these use the six-conversation synthetic fixture:
+
+```text
+build/tests/native/x4-vm-myMessages-v01-final/app.png
+build/tests/native/x9-vm-myMessages-v01-final/app.png
+build/tests/native/x4-vm-myMessages-v01-settings/app.png
+build/tests/native/x9-vm-myMessages-v01-settings/app.png
+```
+
+Each directory also contains the full desktop capture, app log, native fixture
+report, offline report, OS identity and UI lifecycle plist. Screenshots/logs are
+local ignored artifacts, not checked into Git. Cropped `app.png` files avoid
+including unrelated desktop windows. VM clocks are not the source of test dates;
+the demo deliberately uses fixed synthetic timestamps.
+
+The final owned staging directories are `~/Desktop/myMessages-v01-final` and
+`~/Desktop/myMessages-v01-settings` on each VM. They retain the app and synthetic
+fixtures/logs. Earlier development stages also remain for diagnosis. Nothing was
+installed into a system Applications directory.
+
+### Issues found and fixed natively
+
+- Tiger lacks the string `boolValue` implementation used by an early environment
+  check; replaced it with an explicit string comparison.
+- Registered bundled fonts via the Mac plist, removing missing-icon-font logs.
+- Installed the Tiger application menu through the compatibility helper, avoiding
+  a duplicate application menu.
+- Kept the test SSH session alive for Tiger GUI bootstrap-port lifetime; simply
+  detaching with `nohup` caused CFMessagePort failures after the session ended.
+- Corrected native test cleanup to use recorded PIDs and an exact-stage guard
+  with wide `ps` output; Tiger truncates ordinary command listings. Stopped the
+  leftover owned test processes, then repeated cleanup-verified native runs.
+- Inspected regenerated icons and changed artwork to a reliably rendered blue
+  fill rather than the incorrectly rendered gradient.
+
+Final native app logs contain ordinary window initialization messages, not those
+earlier compatibility/bootstrap/font errors.
+
+## Explicitly not validated
+
+- **No iPhone was available.** UIKit layout, keyboard behavior, device performance,
+  Keychain access, lifecycle, launch/icon behavior and device networking remain
+  untested despite successful cross-builds, analysis and package validation.
+- No native i386 or arm64 Mac test. No claim that every OS above the compiler
+  deployment floor works.
+- No live HTTPS endpoint/certificate-chain test. The tested private transport is
+  SSH between loopback endpoints; client TLS verification is enabled in code.
+- GUI credential saving to Keychain was not exercised with real credentials.
+  Automated GUI live tests use temporary private configuration files instead.
+- No sending, Apple read receipts, mutation, automation-permission, TCC changes,
+  launchd deployment, full replication/reconciliation, or public-network tests.
+- No cache encryption-at-rest, indefinite long-run memory test, or native leak
+  instrumentation claim. C sanitizer and Clang analysis results are narrower.

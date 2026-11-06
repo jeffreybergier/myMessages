@@ -1,38 +1,42 @@
-.PHONY: help build test-host check-project smoke check-access check-launchagent clean
-
+.DEFAULT_GOAL := help
+ALTIVEC_ROOT ?= /altivec
 GO ?= go
 PYTHON ?= python3
 BINARY := build/mymessages-server
 
+ifneq ($(wildcard $(ALTIVEC_ROOT)/make/entry.mk),)
+include $(ALTIVEC_ROOT)/make/entry.mk
+ifeq ($(_altivec_relocated),)
+PROJECT_ROOT := $(abspath $(dir $(firstword $(MAKEFILE_LIST))))
+PLATFORMS = macOS iOS
+PROJECT_macOS_DIR = source/macOS
+PROJECT_iOS_DIR = source/iOS
+TEST_HOST_COMMAND = $(PYTHON) -B $(PROJECT_ROOT)/tests/run_core.py && $(GO) test -race ./server/...
+include $(ALTIVEC_ROOT)/make/projects.mk
+endif
+else
+.PHONY: help test-host
 help:
-	@printf '%s\n' \
-	  'build          Build the native host server (no Apple SDK required)' \
-	  'test-host      Run offline tests with a synthetic imsg subprocess' \
-	  'check-project  Check formatting and run go vet' \
-	  'check-access   Live read-only CLI permission probe; no message output' \
-	  'check-launchagent  Temporary GUI LaunchAgent permission probe (macOS)' \
-	  'smoke          Live read-only HTTP smoke test; no message output' \
-	  'clean          Remove owned build outputs'
+	@printf '%s\n' 'Host: make build server-test check-access smoke' \
+	 'Native: docker compose run --rm altivec "make test-host check-project debug release"'
+test-host: server-test
+endif
 
+.PHONY: build server-test check-server check-project check-access smoke check-launchagent
 build:
 	@mkdir -p build
 	$(GO) build -o $(BINARY) ./server/cmd/mymessages-server
-
-test-host:
+server-test:
 	$(GO) test -race ./server/...
-
-check-project:
-	@test -z "$$(gofmt -l server)" || { printf 'Run gofmt -w server.\n'; exit 1; }
+check-server:
+	@test -z "$$(gofmt -l server)"
 	$(GO) vet ./server/...
-
+check-project:
+	node tools/check-project.cjs
+	$(PYTHON) -B tests/check_boundaries.py
 check-access: build
 	./$(BINARY) --check
-
-check-launchagent: build
-	$(PYTHON) tools/check_launchagent.py --binary $(BINARY)
-
 smoke: build
 	$(PYTHON) tools/smoke.py --binary $(BINARY)
-
-clean:
-	rm -rf build
+check-launchagent: build
+	$(PYTHON) tools/check_launchagent.py --binary $(BINARY)

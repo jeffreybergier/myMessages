@@ -1,0 +1,103 @@
+#import "MMWindow.h"
+#import "MMStore.h"
+
+@interface MMAppDelegate : NSObject <XPApplicationDelegate> {
+  MMStore *store_;
+  MMWindow *window_;
+}
+@end
+@implementation MMAppDelegate
+- (void)applicationDidFinishLaunching:(NSNotification *)note;
+{
+  (void)note;
+  store_ = [[MMStore alloc] init];
+  window_ = [[MMWindow alloc] initWithStore:store_];
+  [window_ showWindow:self]; [NSApp activateIgnoringOtherApps:YES]; [store_ start];
+  if ([[[[NSProcessInfo processInfo] environment] objectForKey:@"MYMESSAGES_UI_SMOKE"] isEqualToString:@"1"])
+    [self performSelector:@selector(checkWindowLifecycle) withObject:nil afterDelay:3];
+}
+- (void)checkWindowLifecycle;
+{
+  NSString *directory = [[[NSProcessInfo processInfo] environment] objectForKey:@"MYMESSAGES_DATA_DIR"];
+  BOOL drafts = NO, filtering = NO;
+  if ([store_ isDemo] && [[store_ chatRows] count] >= 2) {
+    NSDictionary *first = [[[store_ chatRows] objectAtIndex:0] retain];
+    NSDictionary *second = [[[store_ chatRows] objectAtIndex:1] retain];
+    [store_ selectChat:first]; [store_ saveDraft:@"Synthetic draft one"];
+    [store_ selectChat:second]; [store_ saveDraft:@"Synthetic draft two"];
+    [store_ selectChat:first]; drafts = [[store_ draft] isEqualToString:@"Synthetic draft one"];
+    [store_ saveDraft:@""]; [store_ selectChat:second]; [store_ saveDraft:@""];
+    [store_ setFilter:@"Weekend"]; filtering = [[store_ chatRows] count] == 1;
+    [store_ setFilter:@""]; [store_ selectChat:first];
+    [first release]; [second release];
+  }
+  [window_ close]; [window_ showWindow:self];
+  if ([[[[NSProcessInfo processInfo] environment] objectForKey:@"MYMESSAGES_UI_SETTINGS"] isEqualToString:@"1"])
+    [window_ showSettings:self];
+  [[NSDictionary dictionaryWithObjectsAndKeys:
+    [NSNumber numberWithBool:drafts], @"drafts", [NSNumber numberWithBool:filtering], @"filtering",
+    [NSNumber numberWithBool:[[window_ window] isVisible]], @"reopened",
+    [NSNumber numberWithUnsignedLong:(unsigned long)[[store_ chatRows] count]], @"chats",
+    [NSNumber numberWithBool:[store_ isDemo]], @"synthetic",
+    NSStringFromRect([[NSApp keyWindow] frame]), @"frame", nil]
+    writeToFile:[directory stringByAppendingPathComponent:@"ui-smoke.plist"] atomically:YES];
+}
+- (BOOL)applicationShouldHandleReopen:(NSApplication *)app hasVisibleWindows:(BOOL)visible;
+{
+  (void)app; (void)visible; [window_ showWindow:self]; return YES;
+}
+- (void)applicationWillTerminate:(NSNotification *)note;
+{
+  (void)note; [store_ invalidate];
+}
+- (void)showSettings:(id)sender;
+{
+  [window_ showSettings:sender];
+}
+- (void)refresh:(id)sender;
+{
+  [window_ refresh:sender];
+}
+- (void)showDemo:(id)sender;
+{
+  [window_ showDemo:sender];
+}
+- (void)dealloc;
+{
+  [NSObject cancelPreviousPerformRequestsWithTarget:self];
+  [store_ invalidate]; [window_ release]; [store_ release]; [super dealloc];
+}
+@end
+
+int main(void)
+{
+  NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
+  NSApplication *app = [NSApplication sharedApplication];
+  MMAppDelegate *delegate = [[MMAppDelegate alloc] init];
+  NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Main"];
+  NSMenu *application = [[NSMenu alloc] initWithTitle:@""];
+  NSMenu *edit = [[NSMenu alloc] initWithTitle:@"Edit"];
+  NSMenu *view = [[NSMenu alloc] initWithTitle:@"View"];
+  NSMenuItem *item;
+  item = [menu addItemWithTitle:@"" action:NULL keyEquivalent:@""];
+  [menu setSubmenu:application forItem:item];
+  [app XP_setApplicationMenu:application];
+  [application addItemWithTitle:@"About myMessages" action:@selector(orderFrontStandardAboutPanel:) keyEquivalent:@""];
+  [application addItem:[NSMenuItem separatorItem]];
+  [[application addItemWithTitle:@"Settings…" action:@selector(showSettings:) keyEquivalent:@","] setTarget:delegate];
+  [application addItem:[NSMenuItem separatorItem]];
+  [application addItemWithTitle:@"Quit myMessages" action:@selector(terminate:) keyEquivalent:@"q"];
+  item = [menu addItemWithTitle:@"Edit" action:NULL keyEquivalent:@""]; [menu setSubmenu:edit forItem:item];
+  [edit addItemWithTitle:@"Undo" action:@selector(undo:) keyEquivalent:@"z"];
+  [edit addItem:[NSMenuItem separatorItem]];
+  [edit addItemWithTitle:@"Cut" action:@selector(cut:) keyEquivalent:@"x"];
+  [edit addItemWithTitle:@"Copy" action:@selector(copy:) keyEquivalent:@"c"];
+  [edit addItemWithTitle:@"Paste" action:@selector(paste:) keyEquivalent:@"v"];
+  [edit addItemWithTitle:@"Select All" action:@selector(selectAll:) keyEquivalent:@"a"];
+  item = [menu addItemWithTitle:@"View" action:NULL keyEquivalent:@""]; [menu setSubmenu:view forItem:item];
+  [[view addItemWithTitle:@"Refresh" action:@selector(refresh:) keyEquivalent:@"r"] setTarget:delegate];
+  [[view addItemWithTitle:@"Offline Demo" action:@selector(showDemo:) keyEquivalent:@"d"] setTarget:delegate];
+  [app setMainMenu:menu]; [application release]; [edit release]; [view release]; [menu release];
+  [app setDelegate:delegate]; [app run]; [app setDelegate:nil]; [delegate release]; [pool drain];
+  return 0;
+}
