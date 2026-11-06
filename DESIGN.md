@@ -1,6 +1,7 @@
 # myMessages Design
 
-Status: initial architecture proposal; not yet implemented.
+Status: full-system architecture proposal. A limited CLI-only, read-only server
+PoC is implemented; see [README.md](README.md) for its scope and validation.
 
 ## Purpose
 
@@ -77,6 +78,27 @@ These are observations of one installation, not guarantees about every host or
 execution context. An integration spike must verify paging, catch-up, event
 coverage, send acknowledgments, and service permissions before implementation
 relies on them.
+
+### CLI-only permission PoC findings
+
+On November 6, 2026, the Go server successfully launched `imsg rpc` and served
+chat listing, history, and source-cursor catch-up over authenticated loopback
+HTTP from the existing SSH/tmux context. It did not open Apple's database or
+attachment files, change permissions, or mutate Messages.
+
+A temporary GUI LaunchAgent running the same binary's read-access check started
+`imsg` successfully but received `database.ready = false`. The job was removed
+afterward. This is a launch-context-dependent access failure, not proof of which
+specific TCC permission or attribution caused it.
+
+Using the CLI avoids direct database access in our server; it does not remove
+macOS authorization requirements for the process that actually reads Messages.
+The proposed LaunchAgent deployment remains unproven without additional access
+configuration. The verified no-new-permissions deployment is currently the
+working SSH/tmux context. Sending and Automation access remain untested.
+
+The PoC has no durable sync database, outbox, mutation endpoints, or external
+listener. Its source-cursor API is not the durable replication protocol below.
 
 ## Host server
 
