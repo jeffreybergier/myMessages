@@ -11,6 +11,9 @@ mutation coverage, HTTPS serving, and per-device enrollment are not established.
 Live attachment-byte acquisition is unavailable under the current imsg-only
 adapter; host paths are never treated as an authorized download mechanism.
 Native/live validation of the management/media follow-up is deferred.
+Authenticated SSE hints and private local alerts are now implemented; see
+[live updates and legacy background limits](docs/LIVE_UPDATES.md). Their native
+Mac regression coverage does not establish iPhone background delivery.
 
 ## Purpose
 
@@ -141,17 +144,19 @@ Clients must remain useful offline and display that the server is unavailable.
 
 ### API boundary
 
-Use JSON over HTTPS with HTTP/1.1 support. Prefer long polling initially rather
-than requiring WebSockets. A conceptual incremental request is:
+Use JSON over HTTPS with HTTP/1.1 support (currently loopback over SSH). The
+implemented v2 API separates durable JSON sync from authenticated `/v2/events`
+SSE hints; WebSockets are not required. A representative incremental request is:
 
 ```http
-GET /v1/sync?cursor=1044&wait=25
+GET /v2/sync?generation=<server-generation>&cursor=1044&wait=0
 Authorization: Bearer <device-token>
 ```
 
 The server returns a bounded batch of changes, the next cursor, and an
-indication of whether more changes are immediately available. With no changes,
-it may wait briefly before returning an empty batch.
+indication of whether more changes are immediately available. Older clients may
+still request a bounded long poll. Current clients wait on a separate SSE stream
+and run non-waiting sync after hints, reconnects, activation and fallback timers.
 
 Separate API operations should cover initial snapshots, older history, outgoing
 operations and their status, and attachment downloads. These are proposed API

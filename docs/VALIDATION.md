@@ -1,5 +1,83 @@
 # Validation
 
+## SSE, local alerts and legacy background support — November 7, 2026
+
+Implemented authenticated commit hints, portable bounded SSE/reconnection,
+non-waiting/coalesced durable sync, private transactional notification candidates,
+shared local-notification integration, settings, Mac sleep/activation handling,
+and ENIL-style legacy iPhone keep-alives/background assertions. The exact
+contract and limitations are in `LIVE_UPDATES.md`.
+
+Passed:
+
+- Host and Linux Go race tests; formatting and vet. New coverage includes
+  authentication/Origin/query/body/method rejection, fanout, no-op suppression,
+  rollback, stream capacity, cancellation, idle write-deadline override,
+  heartbeat formatting and broken-writer cleanup.
+- Portable parser tests for fragmented LF/CRLF/CR, comments, unknown events,
+  incomplete frames, NUL and size limits. Notification tests cover replay,
+  rollback, server-time baselines, outgoing/history/metadata suppression,
+  tombstones, local read positions, persistence and generation reset.
+- Actual C-to-Go HTTP/SSE integration using a server with **no imsg Caller**:
+  initial sync, commit hints, disconnect/reconnect and missed-change catch-up,
+  notifications, cancellation, 401/404, redirects and incorrect MIME types.
+- Full portable suite and all C-to-Go integrations under ASan/UBSan.
+- All four Mac and both iPhone architectures: debug/release cross-builds;
+  package validation; four archive inspections. Both signed iPhone slices
+  contain the requested legacy entitlement and `voip` background declaration.
+  This proves packaging, not OS acceptance of the entitlement.
+- Mac x86_64/arm64 and iPhone armv7/arm64 static analysis, including the UIKit
+  background-policy harness. Final builds/analyzers contain no compiler
+  warnings or analyzer diagnostics.
+- **Native Tiger 10.4.11/PPC (`x4-vm`) and Mavericks 10.9.5/x86_64 (`x9-vm`):**
+  portable SSE/parser/notification tests; actual C-to-Go events over temporary
+  SSH tunnels; production MMStore notifications through a recording backend;
+  reconnect/catch-up, privacy, foreground suppression, payload validation,
+  live-update toggles, pause/resume, stale-profile callbacks and teardown.
+- Both VMs: production offline-demo cache/offline restart, draft/filter tests,
+  close/reopen and new Settings screenshots. Screenshots were inspected and
+  clipped help text was shortened. Existing toolbar/busy/selection/server-reset
+  isolation regressions also passed on both VMs.
+- Native notification capability probe: Tiger reports Unsupported; Mavericks
+  reports Unknown (the legacy API cannot inspect user notification settings).
+
+Native testing caught the VMs' differing clocks: using device time suppressed
+real-time fixture alerts on Tiger. Snapshot/status timestamps now establish
+server-clock notification baselines. No system clocks were changed. An early
+native test also used an invalid KVC name; the harness was corrected, rerun, and
+its own Mavericks crash dialog was dismissed. Final native runs passed.
+
+Evidence (ignored local files):
+
+```text
+build/tests/push-complete-go.log
+build/tests/push-complete-tests.log
+build/tests/push-complete-build.log
+build/tests/push-layout-final.log
+build/tests/push-phone-entitlements.plist
+build/tests/push-toolbar-build.log
+build/tests/native/{x4-vm,x9-vm}-myMessages-events-final-core-20261107/
+build/tests/native/{x4-vm,x9-vm}-myMessages-events-final-ui-20261107/
+build/tests/native/{x4-vm,x9-vm}-myMessages-events-settings-final-20261107/
+```
+
+Both VMs retain owned `~/Desktop/myMessages-events-final-core-20261107`,
+`myMessages-events-final-ui-20261107`, `myMessages-events-settings-final-20261107`
+and `myMessages-toolbar-test-events-20261107` stages and logs. Test apps/tunnels
+were stopped; no permanent service was installed.
+
+**Deferred / not claimed:** no iPhone was available. The armv7/arm64 background
+policy executable was cross-built/analyzed, not executed on a device. Actual
+VoIP wakes, assertion duration, OS acceptance of the private entitlement,
+lock/unlock, phone permission/display/sound/badge behavior, battery use and
+production installation need device testing. Native Mac notification tests used
+recorders/capability probes, not visual OS banner verification. Mac physical
+sleep/wake and prolonged network/power behavior also remain separate checks.
+No live Messages reads/sends/mutations, TCC changes, LaunchAgent installation,
+HTTPS/Tailscale deployment, engine edits or pushes were performed. These results
+do not retroactively validate all management/media interfaces from the prior
+follow-up.
+
 ## Offline management/media follow-up — offline checks only
 
 Implemented health/coverage reporting, permanent-outbox-rejection recovery,

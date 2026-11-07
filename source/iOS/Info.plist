@@ -24,6 +24,10 @@
   <string>0.1.0</string>
   <key>CFBundleVersion</key>
   <string>0.1.0</string>
+  <key>UIBackgroundModes</key>
+  <array>
+    <string>voip</string>
+  </array>
   <key>LSRequiresIPhoneOS</key>
   <true/>
   <key>MinimumOSVersion</key>

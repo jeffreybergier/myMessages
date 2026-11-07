@@ -52,6 +52,7 @@ type Batch struct {
 	Changes    []Change `json:"changes"`
 }
 type Snapshot struct {
+	ServerTime string   `json:"server_time"`
 	Generation string   `json:"generation"`
 	Token      string   `json:"token"`
 	Cursor     int64    `json:"cursor"`
@@ -105,6 +106,7 @@ func Open(path, sourceIdentity string) (*Store, error) {
  CREATE TABLE IF NOT EXISTS changes(seq INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT,key TEXT,deleted INTEGER,data TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS snapshots(token TEXT PRIMARY KEY,cursor INTEGER,expires INTEGER);
  CREATE TABLE IF NOT EXISTS snapshot_rows(token TEXT,pos INTEGER,kind TEXT,key TEXT,data TEXT,PRIMARY KEY(token,pos));
+ CREATE TABLE IF NOT EXISTS snapshot_times(token TEXT PRIMARY KEY,started TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS identities(local INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT,guid TEXT,UNIQUE(kind,guid));
  CREATE TABLE IF NOT EXISTS source_map(kind TEXT,source TEXT,guid TEXT,local INTEGER,PRIMARY KEY(kind,source));
  CREATE TABLE IF NOT EXISTS source(id INTEGER PRIMARY KEY CHECK(id=1),cursor INTEGER NOT NULL);
@@ -360,6 +362,9 @@ func (s *Store) Snapshot(token string, offset int64) (Snapshot, error) {
 	if _, err = tx.Exec("DELETE FROM snapshots WHERE expires<?", now); err != nil {
 		return b, err
 	}
+	if _, err = tx.Exec("DELETE FROM snapshot_times WHERE token NOT IN (SELECT token FROM snapshots)"); err != nil {
+		return b, err
+	}
 	if token == "" {
 		if offset != 0 {
 			return b, ErrInvalid
@@ -375,11 +380,19 @@ func (s *Store) Snapshot(token string, offset int64) (Snapshot, error) {
 		if _, err = tx.Exec("INSERT INTO snapshots SELECT ?,COALESCE(MAX(seq),0),? FROM changes", token, now+3600); err != nil {
 			return b, err
 		}
+		if _, err = tx.Exec("INSERT INTO snapshot_times VALUES(?,?)", token, time.Unix(now, 0).UTC().Format(time.RFC3339)); err != nil {
+			return b, err
+		}
 		if _, err = tx.Exec("INSERT INTO snapshot_rows SELECT ?,ROW_NUMBER() OVER (ORDER BY kind,key),kind,key,data FROM records", token); err != nil {
 			return b, err
 		}
 	}
 	b.Token = token
+	// Tokens created before this additive migration remain readable but have
+	// no notification time baseline; clients suppress alerts for that bootstrap.
+	if err = tx.QueryRow("SELECT COALESCE((SELECT started FROM snapshot_times WHERE token=?),'')", token).Scan(&b.ServerTime); err != nil {
+		return b, err
+	}
 	if err = tx.QueryRow("SELECT cursor FROM snapshots WHERE token=? AND expires>=?", token, now).Scan(&b.Cursor); err == sql.ErrNoRows {
 		return b, ErrReset
 	} else if err != nil {

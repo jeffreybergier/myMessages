@@ -18,7 +18,8 @@ int mm_replica_schema(mm_store *s, mm_error *e)
     " chat TEXT,text TEXT,state TEXT,guid TEXT DEFAULT '');"
     "CREATE TABLE IF NOT EXISTS outbox_retries(original TEXT PRIMARY KEY,retry TEXT NOT NULL);"
     "CREATE TABLE IF NOT EXISTS orphan_drafts(generation TEXT,chat_id INTEGER,"
-    " text TEXT,PRIMARY KEY(generation,chat_id));", e) && mm_device_schema(s, e) && mm_media_schema(s, e);
+    " text TEXT,PRIMARY KEY(generation,chat_id));", e) && mm_device_schema(s, e) && mm_media_schema(s, e) &&
+    mm_notifications_schema(s, e);
 }
 static char *meta(mm_store *s, const char *key)
 {
@@ -35,6 +36,12 @@ static char *meta(mm_store *s, const char *key)
 char *mm_replica_identity(mm_store *s)
 {
   return meta(s, "generation");
+}
+int mm_replica_pending(mm_store *s)
+{
+  char *value = meta(s, "replica_pending");
+  int pending = value && !strcmp(value, "1");
+  free(value); return pending;
 }
 static int setmeta(mm_store *s, const char *key, const char *value)
 {
@@ -140,9 +147,10 @@ int mm_replica_apply(mm_store *s, const char *json, int snapshot, mm_error *e)
   char *old = meta(s, "generation"), *saved = meta(s, "cursor");
   char *stage = meta(s, "snapshot"), *stageGen = meta(s, "stage_generation");
   char *stageOffset = meta(s, "offset"), *stageCursor = meta(s, "stage_cursor");
+  char *stageTime = meta(s, "stage_time");
   long long cursor, offset = 0, last = 0;
   int ok = 0, begun = 0, more;
-  if (!old || !saved || !stage || !stageGen || !stageOffset || !stageCursor) goto done;
+  if (!old || !saved || !stage || !stageGen || !stageOffset || !stageCursor || !stageTime) goto done;
   last = strtoll(saved, NULL, 10);
   items = cJSON_GetObjectItemCaseSensitive(root, snapshot ? "records" : "changes");
   if (!hexid(generation) || !mm_json_id(root, "cursor", &cursor) ||
@@ -152,6 +160,7 @@ int mm_replica_apply(mm_store *s, const char *json, int snapshot, mm_error *e)
   if (snapshot) {
     if (!hexid(token) || !mm_json_id(root, "offset", &offset)) goto done;
     if (stage[0] && (strcmp(stage, token) || strcmp(stageGen, generation) ||
+        (stageTime[0] && strcmp(stageTime, mm_json_string(root, "server_time"))) ||
         cursor != strtoll(stageCursor, NULL, 10))) goto done;
     if (stage[0] && offset == strtoll(stageOffset, NULL, 10)) { ok = 1; goto done; }
     if (offset != strtoll(stageOffset, NULL, 10) + cJSON_GetArraySize(items) ||
@@ -171,10 +180,12 @@ int mm_replica_apply(mm_store *s, const char *json, int snapshot, mm_error *e)
     if (!strcmp(mm_json_string(r, "kind"), "operation") &&
         !cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(r, "deleted")) &&
         strcmp(mm_json_string(cJSON_GetObjectItemCaseSensitive(r, "data"), "generation"), generation)) goto done;
-    if (!record(s, r, snapshot) || (!snapshot && !mm_project_change(s, r, e))) goto done;
+    if ((!snapshot && !mm_notifications_observe(s, r)) ||
+        !record(s, r, snapshot) || (!snapshot && !mm_project_change(s, r, e))) goto done;
   }
   if (snapshot) {
     if (!setmeta(s, "snapshot", token) || !setmeta(s, "stage_generation", generation) ||
+        !setmeta(s, "stage_time", mm_json_string(root, "server_time")) ||
         !setnumber(s, "stage_cursor", cursor) || !setnumber(s, "offset", offset)) goto done;
     if (!more) {
       if (strcmp(old, generation)) {
@@ -185,6 +196,7 @@ int mm_replica_apply(mm_store *s, const char *json, int snapshot, mm_error *e)
           "DELETE FROM drafts; DELETE FROM read_positions; DELETE FROM local_pages; "
           "UPDATE outbox SET state='unknown' WHERE state IN ('queued','accepted','sending');", e)) goto done;
       }
+      if (!mm_notifications_reset(s, mm_json_string(root, "server_time"), e)) goto done;
       if (!mm_sql(s, "DELETE FROM replica_records;"
           "INSERT INTO replica_records SELECT * FROM replica_stage;"
           "DELETE FROM replica_stage;", e) || !project(s, e) || !mm_media_rebuild(s, e) ||
@@ -200,13 +212,13 @@ int mm_replica_apply(mm_store *s, const char *json, int snapshot, mm_error *e)
  done:
   if (!ok && begun) sqlite3_exec(s->db, "ROLLBACK", NULL, NULL, NULL);
   if (!ok) mm_error_set(e, 3, "Invalid replication batch; previous cache and cursor retained.");
-  free(old); free(saved); free(stage); free(stageGen); free(stageOffset); free(stageCursor);
+  free(old); free(saved); free(stage); free(stageGen); free(stageOffset); free(stageCursor); free(stageTime);
   cJSON_Delete(root); return ok;
 }
 static int reset_stage(mm_store *s, mm_error *e)
 {
   return mm_sql(s, "BEGIN IMMEDIATE; DELETE FROM replica_stage;"
-    "DELETE FROM replica_meta WHERE key IN ('snapshot','offset','stage_cursor','stage_generation');"
+    "DELETE FROM replica_meta WHERE key IN ('snapshot','offset','stage_cursor','stage_generation','stage_time');"
     "COMMIT;", e);
 }
 int mm_replica_sync(mm_store *s, const mm_connection *c, mm_error *e)
@@ -224,7 +236,7 @@ int mm_replica_sync(mm_store *s, const mm_connection *c, mm_error *e)
     }
     snapshot = !generation[0] || token[0];
     if (snapshot) snprintf(path, sizeof(path), "/v2/snapshot?token=%s&offset=%s", token, offset[0] ? offset : "0");
-    else snprintf(path, sizeof(path), "/v2/sync?generation=%s&cursor=%s&wait=10", generation, cursor[0] ? cursor : "0");
+    else snprintf(path, sizeof(path), "/v2/sync?generation=%s&cursor=%s&wait=0", generation, cursor[0] ? cursor : "0");
     free(generation); free(cursor); free(token); free(offset);
     json = mm_http_get(c, path, e);
     if (!json) {

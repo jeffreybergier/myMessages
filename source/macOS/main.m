@@ -1,8 +1,9 @@
 #import "MMWindow.h"
 #import "MMStore.h"
 #import "MMManagement.h"
+#import <AILocalNotificationCenter.h>
 
-@interface MMAppDelegate : NSObject <XPApplicationDelegate> {
+@interface MMAppDelegate : NSObject <XPApplicationDelegate, AILocalNotificationCenterDelegate> {
   MMStore *store_;
   MMWindow *window_;
   MMManagement *management_;
@@ -13,6 +14,12 @@
 {
   (void)note;
   store_ = [[MMStore alloc] init];
+  [[AILocalNotificationCenter defaultCenter] setDelegate:self];
+  [store_ setNotificationCenter:[AILocalNotificationCenter defaultCenter]];
+  [[[NSWorkspace sharedWorkspace] notificationCenter] addObserver:self
+    selector:@selector(willSleep:) name:NSWorkspaceWillSleepNotification object:nil];
+  [[[NSWorkspace sharedWorkspace] notificationCenter] addObserver:self
+    selector:@selector(didWake:) name:NSWorkspaceDidWakeNotification object:nil];
   window_ = [[MMWindow alloc] initWithStore:store_];
   [window_ showWindow:self]; [NSApp activateIgnoringOtherApps:YES]; [store_ start];
   if ([[[[NSProcessInfo processInfo] environment] objectForKey:@"MYMESSAGES_UI_SMOKE"] isEqualToString:@"1"])
@@ -50,7 +57,30 @@
 }
 - (void)applicationWillTerminate:(NSNotification *)note;
 {
-  (void)note; [store_ invalidate];
+  (void)note;
+  [[[NSWorkspace sharedWorkspace] notificationCenter] removeObserver:self];
+  [[AILocalNotificationCenter defaultCenter] setDelegate:nil];
+  [store_ invalidate];
+}
+- (void)applicationDidBecomeActive:(NSNotification *)note;
+{
+  (void)note;
+  if (store_) [store_ resumeLiveUpdates];
+}
+- (void)willSleep:(NSNotification *)note;
+{
+  (void)note; [store_ pause];
+}
+- (void)didWake:(NSNotification *)note;
+{
+  (void)note; [store_ resumeLiveUpdates];
+}
+- (void)localNotificationCenter:(AILocalNotificationCenter *)center activatedWithUserInfo:(NSDictionary *)info;
+{
+  (void)center;
+  if ([store_ acceptNotificationPayload:info]) {
+    [window_ showWindow:self]; [NSApp activateIgnoringOtherApps:YES];
+  }
 }
 - (void)retryLastSend:(id)sender;
 {
@@ -89,6 +119,8 @@
 - (void)dealloc;
 {
   [NSObject cancelPreviousPerformRequestsWithTarget:self];
+  [[[NSWorkspace sharedWorkspace] notificationCenter] removeObserver:self];
+  [[AILocalNotificationCenter defaultCenter] setDelegate:nil];
   [store_ invalidate]; [management_ close]; [management_ release]; [window_ release]; [store_ release]; [super dealloc];
 }
 @end

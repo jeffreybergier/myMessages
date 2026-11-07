@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 import plistlib
+import re
 import shutil
 import struct
 import subprocess
@@ -77,6 +78,8 @@ def main():
                         if file.name == 'Info.plist':
                             info = plistlib.loads(data)
                             assert info['CFBundleIdentifier'] == META['bundle_id']
+                            if target['name'] == 'iOS':
+                                assert info.get('UIBackgroundModes') == ['voip']
                             resources = file.parent / 'Resources' if target['name'] == 'macOS' else file.parent
                             for icon in info.get('CFBundleIconFiles', []):
                                 assert (resources / icon).is_file(), icon
@@ -87,6 +90,14 @@ def main():
                                 nm = shutil.which('llvm-nm') or shutil.which('nm')
                                 symbols = subprocess.check_output([nm, str(file)], text=True)
                                 assert '_main' in symbols, file
+                                if target['name'] == 'iOS' and file.name == 'myMessages':
+                                    signed = subprocess.check_output(['ldid', '-e', str(file)], text=True)
+                                    entitlements = re.findall(r'<plist[\s\S]*?</plist>', signed)
+                                    assert len(entitlements) == 2, 'Inspect both phone slices'
+                                    for document in entitlements:
+                                        values = plistlib.loads(document.encode())
+                                        assert values['application-identifier'] == META['bundle_id']
+                                        assert values['com.apple.multitasking.unlimitedassertions'] is True
                     if archive.name == 'model.zip':
                         assert (dest / 'include/model.h').is_file()
                         assert (dest / 'LICENSE').is_file()

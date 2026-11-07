@@ -86,6 +86,12 @@ func (h *Handler) serveReplica(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch r.URL.Path {
+	case "/v2/events":
+		if !only(q) {
+			fail(w, 400, "invalid_query")
+			return
+		}
+		h.serveEvents(w, r)
 	case "/v2/status":
 		if !only(q) {
 			fail(w, 400, "invalid_query")
@@ -96,7 +102,7 @@ func (h *Handler) serveReplica(w http.ResponseWriter, r *http.Request) {
 			reply(nil, err)
 			return
 		}
-		respond(w, 200, map[string]any{"generation": h.store.Generation(), "sending_enabled": h.sending, "protocol": 2, "upstream": health})
+		respond(w, 200, map[string]any{"generation": h.store.Generation(), "sending_enabled": h.sending, "protocol": 2, "server_time": time.Now().UTC().Format(time.RFC3339), "upstream": health})
 	case "/v2/snapshot":
 		if !only(q, "token", "offset") {
 			fail(w, 400, "invalid_query")

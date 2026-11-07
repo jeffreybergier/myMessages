@@ -63,7 +63,8 @@ credentials. Source-only `/v1` endpoints remain read-only.
 
 | Route | Contract |
 | --- | --- |
-| `GET /v2/status` | Protocol version, generation, sending gate, redacted upstream health/coverage |
+| `GET /v2/status` | Protocol version, generation, sending gate, redacted upstream health/coverage, server UTC time |
+| `GET /v2/events` | Authenticated SSE update hints; no message payload or durable cursor |
 | `GET /v2/snapshot[?token=…&offset=…]` | Consistent materialized snapshot, generation, bridging change cursor, next offset, `has_more` |
 | `GET /v2/sync?generation=…&cursor=…&wait=0..10` | At most 100 ordered changes, next cursor, `has_more`; optional long poll |
 | `POST /v2/operations` | Durably accept immutable `id`, `generation`, `chat` GUID and `text`; disabled unless sending is explicitly enabled |
@@ -85,8 +86,11 @@ A client stages snapshot pages separately from its visible replica. Only the
 final page replaces the visible projection and advances the cursor. Incremental
 batches update affected rows and their cursor in one transaction. Replayed batches
 are harmless. Work is bounded to eight 100-record pages per client pass, then
-continues on a later refresh. The client uses a ten-second long poll when caught
-up; UI networking stays on the worker thread.
+continues in another scheduled pass. The live-update client uses non-waiting
+sync requests and a separate SSE hint stream; server long polling remains for
+older clients. UI networking stays on worker threads. Snapshot pages now also
+carry a stable `server_time` for clock-independent notification filtering.
+See `LIVE_UPDATES.md` for reconnect, fallback, notification and lifecycle rules.
 
 Do not interpret a completed replica snapshot as proof that upstream history
 import is complete. It is a consistent view of what the server has imported so

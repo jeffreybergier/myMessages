@@ -3,9 +3,9 @@ include $(ALTIVEC_ROOT)/make/entry.mk
 ifeq ($(_altivec_relocated),)
 PROJECT_ROOT := $(abspath $(dir $(firstword $(MAKEFILE_LIST)))/../..)
 ARCHS ?= ppc i386 x86_64 arm64
-PRODUCTS = myMessages myMessages-check myMessages-replica-check myMessages-replica-net-check
+PRODUCTS = myMessages myMessages-check myMessages-replica-check myMessages-replica-net-check myMessages-events-check myMessages-events-net-check
 PACKAGE_PRODUCTS = myMessages
-GROUP_core_SOURCES = ../shared/mm_http.c ../shared/mm_store.c ../shared/mm_render.c ../shared/mm_replica.c ../shared/mm_delta.c ../shared/mm_outbox_retry.c ../shared/mm_device.c ../shared/mm_history.c ../shared/mm_manage.c ../shared/mm_media.c
+GROUP_core_SOURCES = ../shared/mm_http.c ../shared/mm_store.c ../shared/mm_render.c ../shared/mm_replica.c ../shared/mm_delta.c ../shared/mm_outbox_retry.c ../shared/mm_device.c ../shared/mm_history.c ../shared/mm_manage.c ../shared/mm_media.c ../shared/mm_events.c ../shared/mm_notifications.c
 GROUP_core_CFLAGS = -std=gnu99
 GROUP_bridge_SOURCES = ../shared/MMStore.m ../shared/MMRows.m ../shared/XPFoundation.m
 GROUP_ui_SOURCES = main.m MMWindow.m MMSettings.m MMManagement.m XPAppKit.m
@@ -40,5 +40,19 @@ myMessages-replica-net-check_FLAGS = -I../shared -Werror
 myMessages-replica-net-check_CORE = static
 myMessages-replica-net-check_SQLITE = 1
 myMessages-replica-net-check_LDFLAGS = -framework SystemConfiguration -framework CoreFoundation -lpthread
+myMessages-events-check_TYPE = executable
+myMessages-events-check_GROUPS = core
+myMessages-events-check_SOURCES = ../../tests/events_test.c
+myMessages-events-check_FLAGS = -I../shared -Werror
+myMessages-events-check_CORE = static
+myMessages-events-check_SQLITE = 1
+myMessages-events-check_LDFLAGS = -framework SystemConfiguration -framework CoreFoundation -lpthread
+myMessages-events-net-check_TYPE = executable
+myMessages-events-net-check_GROUPS = core
+myMessages-events-net-check_SOURCES = ../../tests/events_net_test.c
+myMessages-events-net-check_FLAGS = -I../shared -Werror
+myMessages-events-net-check_CORE = static
+myMessages-events-net-check_SQLITE = 1
+myMessages-events-net-check_LDFLAGS = -framework SystemConfiguration -framework CoreFoundation -lpthread
 include $(ALTIVEC_ROOT)/altivec_common_mac.mk
 endif

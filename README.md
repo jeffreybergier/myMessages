@@ -13,7 +13,10 @@ including migration precautions, safe startup, and remaining upstream limits.
 The offline-management follow-up adds health/coverage reporting, local read
 positions, stable browsing, outbox/draft recovery interfaces, and guarded media
 caching. See [offline management and media](docs/OFFLINE_MANAGEMENT.md).
-**This follow-up has not been validated against live Messages or native devices.**
+Live Messages validation of this follow-up remains deferred. The new
+[SSE live updates and local notifications](docs/LIVE_UPDATES.md) use the durable
+sync path, with ENIL-style best-effort legacy iPhone background execution.
+iPhone runtime coverage remains deferred; see the current validation record.
 
 ## What works
 
@@ -25,8 +28,14 @@ caching. See [offline management and media](docs/OFFLINE_MANAGEMENT.md).
 - Persistent client/server outboxes, idempotent acceptance, conservative unknown
   outcomes, explicit warned retries, and a separate real-sending enable flag.
 - Local SQLite browsing without the server; network failures preserve the cache.
-- Automatic refresh every 20 seconds while active, including while reading older
-  pages. Captured message identities preserve older pages during arrivals/backfill.
+- Authenticated SSE hints trigger immediate, coalesced sync, including while
+  reading older pages. Reconnect/activation catches up using durable cursors.
+  Fallback refresh is 120 seconds while streaming, 20 seconds otherwise.
+  Captured message identities preserve older pages during arrivals/backfill.
+- Private, generic local alerts for newly committed incoming messages, with
+  snapshot/backfill/replay suppression, foreground cleanup, and profile-safe
+  activation. Tiger has no native banner backend. iPhone background execution
+  uses legacy keep-alives/assertions where available, not guaranteed OS push.
 - Separate replica-contact and upstream-ingestion status, persisted freshness,
   explicit downloaded-history coverage, and device-only read positions.
 - Native Outbox/Recovery/Storage screens with operation-specific retry, safe
@@ -155,8 +164,10 @@ python3 -B tools/test_live_read.py --host x4-vm \
 ## Validation
 
 Current follow-up checks and deferred coverage are in
-[VALIDATION.md](docs/VALIDATION.md). The native results below are from the earlier
-baseline, **not validation of the new management/media interfaces**.
+[VALIDATION.md](docs/VALIDATION.md). The table below describes the earlier
+baseline, **not blanket validation of the new management/media interfaces**.
+Current SSE/facade tests and iPhone background limitations are documented in
+[the live-update contract](docs/LIVE_UPDATES.md) and the latest validation section.
 
 | Target | Earlier baseline result |
 | --- | --- |

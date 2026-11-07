@@ -23,33 +23,50 @@
   [token_ setAutocapitalizationType:UITextAutocapitalizationTypeNone]; [token_ setDelegate:self];
   [token_ setFont:[UIFont systemFontOfSize:14]];
   [token_ setAutoresizingMask:UIViewAutoresizingFlexibleWidth];
-  help_ = [[UILabel alloc] initWithFrame:CGRectMake(12, 0, 296, 150)];
+  live_ = [[UISwitch alloc] init]; [live_ setOn:[store_ liveUpdatesEnabled]];
+  alerts_ = [[UISwitch alloc] init]; [alerts_ setOn:[store_ localAlertsEnabled]];
+  background_ = [[UISwitch alloc] init]; [background_ setOn:[store_ legacyBackgroundEnabled]];
+  for (UISwitch *control in [NSArray arrayWithObjects:live_, alerts_, background_, nil])
+    [control addTarget:self action:@selector(preferenceChanged:) forControlEvents:UIControlEventValueChanged];
+  help_ = [[UILabel alloc] initWithFrame:CGRectMake(12, 0, 296, 230)];
   [help_ setFont:[UIFont systemFontOfSize:13]]; [help_ setNumberOfLines:0];
   [help_ setTextColor:[UIColor grayColor]]; [help_ setBackgroundColor:[UIColor clearColor]];
-  [help_ setText:@"Use HTTPS, or a loopback address forwarded over SSH. Your token is stored in Keychain.\n\nDownloaded messages stay on this device. Queue stores locally; sending requires server opt-in. Opening a chat only updates its local read position. Manage recovery, outbox and media from Outbox & Storage."];
+  [help_ setText:@"Use HTTPS, or a loopback address forwarded over SSH. Your token is stored in Keychain.\n\nDownloaded messages stay on this device. Queue stores locally; sending requires server opt-in. Opening a chat only updates its local read position. Manage recovery, outbox and media from Outbox & Storage.\n\nSwitches save immediately. Alerts contain no message previews. Legacy background mode uses VoIP keep-alives and a background assertion; the OS can still suspend it. Modern iOS cannot guarantee background delivery. Reopening always resyncs."];
   [[self tableView] setTableFooterView:help_];
   [[self navigationItem] setLeftBarButtonItem:[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemCancel target:self action:@selector(cancel:)]];
   [[self navigationItem] setRightBarButtonItem:[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemSave target:self action:@selector(save:)]];
 }
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)table;
 {
-  (void)table; return 2;
+  (void)table; return 3;
 }
 - (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)section;
 {
-  (void)table; (void)section; return 1;
+  (void)table; return section == 2 ? 3 : 1;
 }
 - (NSString *)tableView:(UITableView *)table titleForHeaderInSection:(NSInteger)section;
 {
-  (void)table; return section == 0 ? @"Server origin" : @"Device token";
+  (void)table; return section == 0 ? @"Server origin" : section == 1 ? @"Device token" : @"Live updates & alerts";
 }
 - (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)path;
 {
   UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
   (void)table;
   [cell setSelectionStyle:UITableViewCellSelectionStyleNone];
-  [[cell contentView] addSubview:[path section] == 0 ? url_ : token_];
+  if ([path section] < 2) [[cell contentView] addSubview:[path section] == 0 ? url_ : token_];
+  else {
+    NSInteger row = [path row];
+    [[cell textLabel] setFont:[UIFont systemFontOfSize:14]];
+    [[cell textLabel] setText:row == 0 ? @"Live updates" : row == 1 ? @"Local alerts" : @"Legacy background mode"];
+    [cell setAccessoryView:row == 0 ? live_ : row == 1 ? alerts_ : background_];
+  }
   return cell;
+}
+- (void)preferenceChanged:(UISwitch *)sender;
+{
+  if (sender == live_) [store_ setLiveUpdatesEnabled:[sender isOn]];
+  else if (sender == alerts_) [store_ setLocalAlertsEnabled:[sender isOn]];
+  else [store_ setLegacyBackgroundEnabled:[sender isOn]];
 }
 - (BOOL)textFieldShouldReturn:(UITextField *)field;
 {

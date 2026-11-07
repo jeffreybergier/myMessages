@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"mymessages/server/internal/imsg"
@@ -28,6 +29,7 @@ type Handler struct {
 	timeout time.Duration
 	store   *replica.Store
 	sending bool
+	streams atomic.Int32
 }
 
 // New stores only a token digest. The token must already have been validated by

@@ -21,7 +21,7 @@ common = [os.environ.get("CC", "cc"), "-std=c99", "-Wall", "-Wextra", "-Werror",
           "-I" + str(root / "source/shared"), "-I" + str(engine), *sources, str(engine / "ai_query.c")]
 if os.environ.get("SANITIZE") == "1":
     common += ["-fsanitize=address,undefined", "-fno-omit-frame-pointer"]
-for name, source in [("core-test", "core_test.c"), ("replica-test", "replica_test.c"), ("replica-net-test", "replica_net_test.c"), ("probe", "native_probe.c"), ("outbox-failure-test", "outbox_failure_test.c"), ("offline-test", "offline_test.c"), ("media-net-test", "media_net_test.c")]:
+for name, source in [("core-test", "core_test.c"), ("replica-test", "replica_test.c"), ("replica-net-test", "replica_net_test.c"), ("probe", "native_probe.c"), ("outbox-failure-test", "outbox_failure_test.c"), ("offline-test", "offline_test.c"), ("media-net-test", "media_net_test.c"), ("events-test", "events_test.c"), ("events-net-test", "events_net_test.c")]:
     subprocess.run([*common, str(root / "tests" / source), *flags, "-lpthread", "-o", str(build / name)], check=True)
 fixture = json.loads((root / "source/shared/Resources/demo.json").read_text())
 token = "0123456789abcdef" * 4
@@ -110,6 +110,7 @@ try:
         subprocess.run([str(build / "core-test"), str(directory / "unit.sqlite")], check=True)
         subprocess.run([str(build / "replica-test"), str(directory / "replica.sqlite")], check=True)
         subprocess.run([str(build / "offline-test"), str(directory / "offline.sqlite")], check=True)
+        subprocess.run([str(build / "events-test"), str(directory / "events.sqlite")], check=True)
         secret = directory / "token"
         secret.write_text(token)
         secret.chmod(0o600)
@@ -131,9 +132,10 @@ try:
         assert len(submissions) == 3 and submissions[0] == submissions[1]
         assert submissions[2]["id"] != submissions[0]["id"] and len(operations) == 2
         subprocess.run(["go", "test", "-race", "./server/internal/api", "-run",
-                        "^TestPortable(Client|Media)Integration$", "-count=1", "-v"], cwd=root,
+                        "^TestPortable(Client|Media|Events)Integration$", "-count=1", "-v"], cwd=root,
                        env=dict(os.environ, MYMESSAGES_C_PROBE=str(build / "replica-net-test"),
-                                MYMESSAGES_MEDIA_PROBE=str(build / "media-net-test")),
+                                MYMESSAGES_MEDIA_PROBE=str(build / "media-net-test"),
+                                MYMESSAGES_EVENTS_PROBE=str(build / "events-net-test")),
                        check=True)
         mode.update(reject=True, lost=True)
         subprocess.run([str(build / "outbox-failure-test"), str(directory / "rejection.sqlite"),

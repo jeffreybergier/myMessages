@@ -23,9 +23,15 @@
 #if MAC_OS_X_VERSION_MAX_ALLOWED >= 101200
 #define XPBezelRounded NSBezelStyleRounded
 #define XPTextLeft NSTextAlignmentLeft
+#define XPSwitchButton NSButtonTypeSwitch
+#define XPStateOn NSControlStateValueOn
+#define XPStateOff NSControlStateValueOff
 #else
 #define XPBezelRounded NSRoundedBezelStyle
 #define XPTextLeft NSLeftTextAlignment
+#define XPSwitchButton NSSwitchButton
+#define XPStateOn NSOnState
+#define XPStateOff NSOffState
 #endif
 @interface NSApplication (XPAppKit)
 - (void)XP_setApplicationMenu:(NSMenu *)menu;

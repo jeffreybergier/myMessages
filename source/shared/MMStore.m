@@ -1,12 +1,29 @@
 #import "MMStore.h"
 #import "XPFoundation.h"
 #import <AIKeychainStore.h>
+#import <AILocalNotificationCenter.h>
 #import <AltivecCore.h>
 #include "mm_core.h"
 #include <cJSON.h>
 #include <string.h>
 
 NSString * const MMStoreDidChangeNotification = @"MMStoreDidChange";
+NSString * const MMStoreLivePreferencesDidChangeNotification = @"MMStoreLivePreferencesDidChange";
+
+/* Each detached worker owns immutable credentials and its own cancellation.
+ * Replacing a profile never reuses a cancellation pointer. No main-thread join;
+ * the thread retains both itself and the facade through its final callback. */
+@interface MMEventWorker : NSObject {
+  MMStore *owner_;
+  NSString *url_, *token_;
+  mm_cancel *cancel_;
+}
+- (id)initWithOwner:(MMStore *)owner url:(NSString *)url token:(NSString *)token;
+- (void)run:(id)unused;
+- (void)stop;
+- (void)deliver:(NSNumber *)state;
+- (void)finished;
+@end
 
 @interface MMStore (Private)
 - (BOOL)openProfile;
@@ -16,12 +33,75 @@ NSString * const MMStoreDidChangeNotification = @"MMStoreDidChange";
 - (void)syncFinished:(NSDictionary *)result;
 - (void)timerFired:(NSTimer *)timer;
 - (void)refreshKeepingPage;
+- (void)startEvents;
+- (void)stopEvents;
+- (void)eventWorker:(MMEventWorker *)worker state:(NSNumber *)state;
+- (void)eventRefresh;
+- (void)deliverNotifications;
+- (void)preferencesChanged;
+@end
+
+static void eventCallback(mm_event_state state, void *context)
+{
+  MMEventWorker *worker = (MMEventWorker *)context;
+  NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
+  [worker performSelectorOnMainThread:@selector(deliver:)
+    withObject:[NSNumber numberWithInt:state] waitUntilDone:YES];
+  [pool drain];
+}
+@implementation MMEventWorker
+- (id)initWithOwner:(MMStore *)owner url:(NSString *)url token:(NSString *)token;
+{
+  self = [super init];
+  if (self) {
+    owner_ = [owner retain]; url_ = [url copy]; token_ = [token copy];
+    cancel_ = mm_cancel_new();
+    if (!cancel_) { [self release]; return nil; }
+  }
+  return self;
+}
+- (void)run:(id)unused;
+{
+  NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
+  mm_connection connection;
+  (void)unused;
+  connection.url = [url_ UTF8String]; connection.token = [token_ UTF8String];
+  connection.ca_file = AltivecCoreCertPath(); connection.cancel = cancel_;
+  mm_events_run(&connection, eventCallback, self);
+  /* Break owner -> worker -> owner even after a terminal authentication error. */
+  [self performSelectorOnMainThread:@selector(finished) withObject:nil waitUntilDone:YES];
+  [pool drain];
+}
+- (void)finished;
+{
+  [owner_ release]; owner_ = nil;
+}
+- (void)stop;
+{
+  mm_cancel_set(cancel_, 1);
+}
+- (void)deliver:(NSNumber *)state;
+{
+  [owner_ eventWorker:self state:state];
+}
+- (void)dealloc;
+{
+  mm_cancel_free(cancel_); [owner_ release]; [url_ release]; [token_ release];
+  [super dealloc];
+}
 @end
 
 @implementation MMStore
 + (void)initialize;
 {
-  if (self == [MMStore class]) mm_initialize();
+  if (self == [MMStore class]) {
+    mm_initialize();
+    [[NSUserDefaults standardUserDefaults] registerDefaults:
+      [NSDictionary dictionaryWithObjectsAndKeys:
+        [NSNumber numberWithBool:YES], @"liveUpdatesEnabled",
+        [NSNumber numberWithBool:YES], @"localAlertsEnabled",
+        [NSNumber numberWithBool:YES], @"legacyBackgroundEnabled", nil]];
+  }
 }
 - (id)init;
 {
@@ -61,11 +141,14 @@ NSString * const MMStoreDidChangeNotification = @"MMStoreDidChange";
   [root_ release]; [profile_ release]; [path_ release]; [url_ release];
   [token_ release]; [status_ release]; [filter_ release]; [title_ release];
   [html_ release]; [lastSync_ release]; [replicaIdentity_ release]; [chatID_ release];
+  [notificationCenter_ release]; [liveStatus_ release];
   [super dealloc];
 }
 - (void)invalidate;
 {
   invalidated_ = YES;
+  [self stopEvents];
+  [NSObject cancelPreviousPerformRequestsWithTarget:self];
   mm_cancel_set(cancel_, 1);
   [timer_ invalidate]; [timer_ release]; timer_ = nil;
 }
@@ -73,6 +156,10 @@ NSString * const MMStoreDidChangeNotification = @"MMStoreDidChange";
 {
   char key[65];
   draftRevision_++;
+  [self stopEvents];
+  [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(deliverNotifications) object:nil];
+  noticeScheduled_ = NO;
+  [notificationCenter_ clearNotifications];
   mm_error error;
   NSString *name;
   mm_endpoint_key([url_ length] ? [url_ UTF8String] : "unconfigured", key);
@@ -130,7 +217,8 @@ NSString * const MMStoreDidChangeNotification = @"MMStoreDidChange";
 }
 - (NSString *)status;
 {
-  return status_ ? status_ : @"";
+  return [NSString stringWithFormat:@"%@%@%@", status_ ? status_ : @"",
+    [liveStatus_ length] ? @" • " : @"", liveStatus_ ? liveStatus_ : @""];
 }
 - (NSString *)serverURL;
 {
@@ -166,20 +254,25 @@ NSString * const MMStoreDidChangeNotification = @"MMStoreDidChange";
 }
 - (void)start;
 {
-  if (invalidated_ || timer_) return;
+  if (invalidated_) return;
   paused_ = NO;
+  if (timer_) { [self startEvents]; return; }
   timer_ = [[NSTimer scheduledTimerWithTimeInterval:20 target:self
     selector:@selector(timerFired:) userInfo:nil repeats:YES] retain];
-  if ([self isConfigured]) [self refresh];
+  [self startEvents];
+  if ([self isConfigured]) [self refreshKeepingPage];
 }
 - (void)pause;
 {
   paused_ = YES; pending_ = NO; mm_cancel_set(cancel_, 1);
+  [self stopEvents];
   [timer_ invalidate]; [timer_ release]; timer_ = nil;
 }
 - (void)timerFired:(NSTimer *)timer;
 {
   (void)timer;
+  if (liveConnected_ && ++fallbackTicks_ < 6) return;
+  fallbackTicks_ = 0;
   if (!busy_ && [self isConfigured]) [self refreshKeepingPage];
 }
 - (void)renderLocal;
@@ -358,6 +451,8 @@ NSString * const MMStoreDidChangeNotification = @"MMStoreDidChange";
     if (freshness) { [result setObject:[NSString stringWithUTF8String:freshness] forKey:@"status"]; mm_free(freshness); }
     MMRows *rows = [[MMRows alloc] initWithPath:[request objectForKey:@"path"] filter:[request objectForKey:@"filter"]];
     if (rows) { [result setObject:rows forKey:@"rows"]; [rows release]; }
+    if (ok && mm_replica_pending(store))
+      [result setObject:[NSNumber numberWithBool:YES] forKey:@"more"];
     mm_store_close(store);
   }
   [self performSelectorOnMainThread:@selector(syncFinished:) withObject:result waitUntilDone:NO];
@@ -381,6 +476,10 @@ NSString * const MMStoreDidChangeNotification = @"MMStoreDidChange";
     [title_ release]; title_ = [@"Choose a conversation" copy];
     [self renderLocal]; [self publish]; [self refresh]; return;
   }
+  if ([[result objectForKey:@"path"] isEqualToString:path_] && !noticeScheduled_) {
+    noticeScheduled_ = YES;
+    [self performSelector:@selector(deliverNotifications) withObject:nil afterDelay:2];
+  }
   if ([[result objectForKey:@"generation"] unsignedLongValue] != (unsigned long)generation_) {
     [self renderLocal]; [self refreshKeepingPage]; return;
   }
@@ -391,9 +490,12 @@ NSString * const MMStoreDidChangeNotification = @"MMStoreDidChange";
   [status_ release];
   if ([result objectForKey:@"error"]) status_ = [[NSString stringWithFormat:@"%@ • %@", [result objectForKey:@"error"], [result objectForKey:@"status"] ? [result objectForKey:@"status"] : @"No previous contact recorded"] copy];
   else status_ = [([result objectForKey:@"status"] ? [result objectForKey:@"status"] : @"Replica synchronized; upstream freshness not reported") copy];
-  again = pending_; pending_ = NO;
+  again = pending_ || [[result objectForKey:@"more"] boolValue]; pending_ = NO;
   [self publish];
-  if (again) [self refreshKeepingPage];
+  if (again && !paused_ && !eventScheduled_) {
+    eventScheduled_ = YES;
+    [self performSelector:@selector(eventRefresh) withObject:nil afterDelay:0.25];
+  }
 }
 - (BOOL)configureURL:(NSString *)url token:(NSString *)token error:(NSString **)outError;
 {
@@ -423,10 +525,11 @@ NSString * const MMStoreDidChangeNotification = @"MMStoreDidChange";
     demo_ = previousDemo; [self openProfile];
     [status_ release]; status_ = failure;
     if (outError) *outError = status_;
-    [self publish]; return NO;
+    [self startEvents]; [self preferencesChanged]; [self publish]; return NO;
   }
   [previousURL release]; [previousToken release];
   [[NSUserDefaults standardUserDefaults] setObject:url_ forKey:@"serverURL"];
+  [self startEvents]; [self preferencesChanged];
   [self publish]; [self refresh]; return YES;
 }
 - (NSUInteger)draftRevision;
@@ -500,22 +603,147 @@ NSString * const MMStoreDidChangeNotification = @"MMStoreDidChange";
     if (outError) *outError = @"Keychain removal failed; no cached data was removed."; return NO;
   }
   generation_++; draftRevision_++;
+  [self stopEvents]; [notificationCenter_ clearNotifications];
   [token_ release]; token_ = nil;
   [rows_ invalidatePages]; [rows_ release]; rows_ = nil;
   mm_store_close(local_); local_ = NULL;
   if (![[NSFileManager defaultManager] XP_removePrivateDirectory:profile_]) {
     [self openProfile];
     if (outError) *outError = @"Credential removed, but cache removal failed. Local files may remain; retry removal.";
-    [self publish]; return NO;
+    [self preferencesChanged]; [self publish]; return NO;
   }
   [[NSUserDefaults standardUserDefaults] removeObjectForKey:@"serverURL"];
   [url_ release]; url_ = nil;
-  [self openProfile]; [self publish]; return YES;
+  [self openProfile]; [self preferencesChanged]; [self publish]; return YES;
+}
+- (BOOL)liveUpdatesEnabled;
+{
+  return [[NSUserDefaults standardUserDefaults] boolForKey:@"liveUpdatesEnabled"];
+}
+- (BOOL)localAlertsEnabled;
+{
+  return [[NSUserDefaults standardUserDefaults] boolForKey:@"localAlertsEnabled"];
+}
+- (BOOL)legacyBackgroundEnabled;
+{
+  return [[NSUserDefaults standardUserDefaults] boolForKey:@"legacyBackgroundEnabled"];
+}
+- (BOOL)wantsBackgroundUpdates;
+{
+  return !invalidated_ && [self isConfigured] && [self liveUpdatesEnabled] &&
+    [self legacyBackgroundEnabled];
+}
+- (NSString *)liveStatus;
+{
+  return liveStatus_ ? liveStatus_ : @"Live updates stopped";
+}
+- (void)preferencesChanged;
+{
+  if (!invalidated_) [[NSNotificationCenter defaultCenter]
+    postNotificationName:MMStoreLivePreferencesDidChangeNotification object:self];
+}
+- (void)setLiveUpdatesEnabled:(BOOL)enabled;
+{
+  [[NSUserDefaults standardUserDefaults] setBool:enabled forKey:@"liveUpdatesEnabled"];
+  [self stopEvents]; [self startEvents]; [self preferencesChanged]; [self publish];
+}
+- (void)setLocalAlertsEnabled:(BOOL)enabled;
+{
+  [[NSUserDefaults standardUserDefaults] setBool:enabled forKey:@"localAlertsEnabled"];
+  if (local_) (void)mm_notifications_take(local_, [replicaIdentity_ UTF8String]);
+  if (enabled) [notificationCenter_ requestAuthorization];
+  else [notificationCenter_ clearNotifications];
+  [self preferencesChanged]; [self publish];
+}
+- (void)setLegacyBackgroundEnabled:(BOOL)enabled;
+{
+  [[NSUserDefaults standardUserDefaults] setBool:enabled forKey:@"legacyBackgroundEnabled"];
+  [self preferencesChanged]; [self publish];
+}
+- (void)setNotificationCenter:(AILocalNotificationCenter *)center;
+{
+  [center retain]; [notificationCenter_ release]; notificationCenter_ = center;
+  if ([self localAlertsEnabled]) [notificationCenter_ requestAuthorization];
+}
+- (void)deliverNotifications;
+{
+  int count;
+  noticeScheduled_ = NO;
+  if (invalidated_ || !local_) return;
+  count = mm_notifications_take(local_, [replicaIdentity_ UTF8String]);
+  if (!count || demo_ || ![self localAlertsEnabled]) return;
+  [notificationCenter_ postNotificationWithTitle:@"myMessages"
+    body:count == 1 ? @"A new message is available." : @"New messages are available."
+    userInfo:[NSDictionary dictionaryWithObjectsAndKeys:
+      [profile_ lastPathComponent], @"profile", replicaIdentity_, @"generation", nil]];
+}
+- (BOOL)acceptNotificationPayload:(NSDictionary *)payload;
+{
+  /* Never switch accounts or navigate reused IDs from stale delivered alerts. */
+  if (![payload isKindOfClass:[NSDictionary class]] || ![self isConfigured] ||
+      ![[payload objectForKey:@"profile"] isEqual:[profile_ lastPathComponent]] ||
+      ![[payload objectForKey:@"generation"] isEqual:replicaIdentity_]) return NO;
+  [self resumeLiveUpdates]; return YES;
+}
+- (void)startEvents;
+{
+  if (invalidated_ || paused_ || eventWorker_ || ![self isConfigured]) return;
+  if (![self liveUpdatesEnabled]) {
+    [liveStatus_ release]; liveStatus_ = [@"Live updates off; periodic refresh" copy];
+    return;
+  }
+  eventWorker_ = [[MMEventWorker alloc] initWithOwner:self url:url_ token:token_];
+  if (eventWorker_) [NSThread detachNewThreadSelector:@selector(run:)
+    toTarget:eventWorker_ withObject:nil];
+}
+- (void)stopEvents;
+{
+  [eventWorker_ stop]; [eventWorker_ release]; eventWorker_ = nil;
+  liveConnected_ = NO; fallbackTicks_ = 0;
+  [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(eventRefresh) object:nil];
+  eventScheduled_ = NO;
+  [liveStatus_ release]; liveStatus_ = nil;
+}
+- (void)resumeLiveUpdates;
+{
+  BOOL running = timer_ != nil;
+  if (invalidated_) return;
+  [self stopEvents]; [self start];
+  if (running) [self refreshKeepingPage];
+}
+- (void)eventWorker:(MMEventWorker *)worker state:(NSNumber *)state;
+{
+  int value = [state intValue];
+  NSString *text = nil;
+  if (invalidated_ || paused_ || worker != eventWorker_) return;
+  if (value == MM_EVENTS_LIVE || value == MM_EVENTS_UPDATE) {
+    liveConnected_ = YES;
+    if (!eventScheduled_) {
+      eventScheduled_ = YES;
+      [self performSelector:@selector(eventRefresh) withObject:nil afterDelay:0.25];
+    }
+  }
+  if (value == MM_EVENTS_UPDATE) return;
+  if (value == MM_EVENTS_LIVE) text = @"Live updates connected";
+  else {
+    liveConnected_ = NO;
+    if (value == MM_EVENTS_AUTH) text = @"Live updates: check token in Settings";
+    else if (value == MM_EVENTS_UNSUPPORTED) text = @"Server has no live stream; periodic refresh";
+    else if (value == MM_EVENTS_CONNECTING) text = @"Connecting live updates…";
+    else if (value == MM_EVENTS_RETRY) text = @"Reconnecting live updates; periodic refresh";
+    else text = @"Live updates stopped";
+  }
+  [liveStatus_ release]; liveStatus_ = [text copy]; [self publish];
+}
+- (void)eventRefresh;
+{
+  eventScheduled_ = NO;
+  [self refreshKeepingPage];
 }
 - (void)openDemo;
 {
   if (busy_) return;
   generation_++; demo_ = YES;
-  [self openProfile]; [self publish];
+  [self openProfile]; [self preferencesChanged]; [self publish];
 }
 @end

@@ -2,6 +2,8 @@
 #import "MMRows.h"
 
 extern NSString * const MMStoreDidChangeNotification;
+extern NSString * const MMStoreLivePreferencesDidChangeNotification;
+@class MMEventWorker, AILocalNotificationCenter;
 
 /* Main-thread facade. Owns credentials, a local profile, and cancellation.
  * Workers retain the facade until completion; invalidate before UI teardown.
@@ -14,6 +16,11 @@ extern NSString * const MMStoreDidChangeNotification;
   NSNumber *chatID_;
   MMRows *rows_;
   NSTimer *timer_;
+  MMEventWorker *eventWorker_;
+  AILocalNotificationCenter *notificationCenter_;
+  NSString *liveStatus_;
+  NSUInteger fallbackTicks_;
+  BOOL liveConnected_, eventScheduled_, noticeScheduled_;
   void *local_, *cancel_;
   NSUInteger generation_, displayLimit_, renderRevision_, messageOffset_, draftRevision_;
   BOOL demo_, busy_, invalidated_, pending_, paused_;
@@ -35,6 +42,23 @@ extern NSString * const MMStoreDidChangeNotification;
 - (BOOL)isConfigured;
 - (void)start;
 - (void)pause;
+/* Preferences are device-wide. Disabling live updates stops the independent
+ * stream but retains foreground fallback sync. Legacy background residency is
+ * best-effort and controlled by the iOS lifecycle, not a suspension guarantee. */
+- (BOOL)liveUpdatesEnabled;
+- (BOOL)localAlertsEnabled;
+- (BOOL)legacyBackgroundEnabled;
+- (void)setLiveUpdatesEnabled:(BOOL)enabled;
+- (void)setLocalAlertsEnabled:(BOOL)enabled;
+- (void)setLegacyBackgroundEnabled:(BOOL)enabled;
+- (BOOL)wantsBackgroundUpdates;
+- (NSString *)liveStatus;
+/* Main-thread activation/wake recovery; preserves the selected history page. */
+- (void)resumeLiveUpdates;
+/* Retains the center; initialize at launch. Test recorders may be injected.
+ * The app delegate owns routing and must clear its borrowed center delegate. */
+- (void)setNotificationCenter:(AILocalNotificationCenter *)center;
+- (BOOL)acceptNotificationPayload:(NSDictionary *)payload;
 - (void)refresh;
 - (void)cancelSync;
 - (void)selectChat:(NSDictionary *)chat;

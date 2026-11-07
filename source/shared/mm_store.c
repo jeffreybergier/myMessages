@@ -224,6 +224,10 @@ int mm_sync(mm_store *store, const mm_connection *connection,
     int sending;
     root = cJSON_ParseWithOpts(json, NULL, 1);
     sending = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(root, "sending_enabled"));
+    if (!mm_notifications_clock(store, mm_json_string(root, "server_time"), 0)) {
+      cJSON_Delete(root); free(json);
+      mm_error_set(error, 3, "Cannot update the notification baseline."); return 0;
+    }
     cJSON_Delete(root);
     ok = mm_replica_sync(store, connection, error);
     if (ok) ok = mm_sync_record(store, json, error);

@@ -35,6 +35,26 @@ mm_cancel *mm_cancel_new(void);
 void mm_cancel_set(mm_cancel *cancel, int value);
 int mm_cancelled(mm_cancel *cancel);
 void mm_cancel_free(mm_cancel *cancel);
+/* Interruptible sleep; returns nonzero when cancelled. */
+int mm_cancel_wait(mm_cancel *cancel, unsigned milliseconds);
+
+/* One independent streaming worker per profile. Never accesses SQLite. run
+ * blocks until cancellation or a terminal 401/403/404; callback/context and
+ * connection strings must outlive it. No callbacks after return. Free cancel
+ * only after the worker exits. Notifications are hints, NOT sync cursors. */
+typedef enum {
+  MM_EVENTS_CONNECTING, MM_EVENTS_LIVE, MM_EVENTS_UPDATE, MM_EVENTS_RETRY,
+  MM_EVENTS_AUTH, MM_EVENTS_UNSUPPORTED, MM_EVENTS_STOPPED
+} mm_event_state;
+typedef void (*mm_event_callback)(mm_event_state state, void *context);
+void mm_events_run(const mm_connection *connection,
+  mm_event_callback callback, void *context);
+/* Bounded SSE parser, also used by offline protocol tests. A false feed means
+ * invalid/oversized input; discard this parser and reconnect. */
+typedef struct mm_event_parser mm_event_parser;
+mm_event_parser *mm_event_parser_new(mm_event_callback callback, void *context);
+int mm_event_parser_feed(mm_event_parser *parser, const char *bytes, size_t size);
+void mm_event_parser_free(mm_event_parser *parser);
 /* Requires an origin URL, no credentials/query/fragment/path. HTTP is accepted
  * only for literal loopback hosts; HTTPS always verifies host and certificate. */
 int mm_validate_connection(const mm_connection *connection, mm_error *error);
@@ -49,6 +69,11 @@ char *mm_http_request(const mm_connection *connection, const char *path,
                       const char *body, mm_error *error);
 int mm_replica_schema(mm_store *store, mm_error *error);
 char *mm_replica_identity(mm_store *store);
+/* Atomically consume a bounded incoming-message summary for this generation.
+ * At-most-once OS submission, not guaranteed display. Snapshots are silent. */
+int mm_notifications_take(mm_store *store, const char *generation);
+/* True when another bounded pass is needed to drain the durable replica. */
+int mm_replica_pending(mm_store *store);
 int mm_replica_apply(mm_store *store, const char *json, int snapshot,
                       mm_error *error);
 int mm_replica_sync(mm_store *store, const mm_connection *connection,

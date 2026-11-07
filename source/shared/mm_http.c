@@ -5,8 +5,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/time.h>
 
-struct mm_cancel { pthread_mutex_t lock; int value; };
+struct mm_cancel {
+  pthread_mutex_t lock;
+  pthread_cond_t condition;
+  int value;
+};
 typedef struct { char *data; size_t size; int failed; } mm_buffer;
 
 void mm_error_set(mm_error *error, int code, const char *message)
@@ -23,12 +28,16 @@ mm_cancel *mm_cancel_new(void)
   if (cancel && pthread_mutex_init(&cancel->lock, NULL)) {
     free(cancel); return NULL;
   }
+  if (cancel && pthread_cond_init(&cancel->condition, NULL)) {
+    pthread_mutex_destroy(&cancel->lock); free(cancel); return NULL;
+  }
   return cancel;
 }
 void mm_cancel_set(mm_cancel *cancel, int value)
 {
   if (!cancel) return;
   pthread_mutex_lock(&cancel->lock); cancel->value = value;
+  pthread_cond_broadcast(&cancel->condition);
   pthread_mutex_unlock(&cancel->lock);
 }
 int mm_cancelled(mm_cancel *cancel)
@@ -39,9 +48,30 @@ int mm_cancelled(mm_cancel *cancel)
   pthread_mutex_unlock(&cancel->lock);
   return value;
 }
+int mm_cancel_wait(mm_cancel *cancel, unsigned milliseconds)
+{
+  struct timeval now;
+  struct timespec until;
+  int value, result = 0;
+  if (!cancel) return 1;
+  gettimeofday(&now, NULL);
+  until.tv_sec = now.tv_sec + milliseconds / 1000;
+  until.tv_nsec = now.tv_usec * 1000 + (milliseconds % 1000) * 1000000L;
+  until.tv_sec += until.tv_nsec / 1000000000L;
+  until.tv_nsec %= 1000000000L;
+  pthread_mutex_lock(&cancel->lock);
+  while (!cancel->value && !result)
+    result = pthread_cond_timedwait(&cancel->condition, &cancel->lock, &until);
+  value = cancel->value;
+  pthread_mutex_unlock(&cancel->lock);
+  return value;
+}
 void mm_cancel_free(mm_cancel *cancel)
 {
-  if (cancel) { pthread_mutex_destroy(&cancel->lock); free(cancel); }
+  if (cancel) {
+    pthread_cond_destroy(&cancel->condition);
+    pthread_mutex_destroy(&cancel->lock); free(cancel);
+  }
 }
 void mm_endpoint_key(const char *url, char output[65])
 {

@@ -1,5 +1,37 @@
 # Development log
 
+## SSE live updates and local alerts — November 7, 2026
+
+- Added authenticated `/v2/events` commit hints, bounded fanout/coalescing,
+  heartbeat/write deadlines, cancellation and stream limits. Durable sync
+  remains the only source of replication truth; sending stays disabled.
+- Added an independent portable SSE worker with bounded parsing, TLS/origin
+  guards, jittered backoff, cancellation, foreground/fallback recovery and
+  worker-identity checks. Sync is non-waiting and drains bounded passes.
+- Added transactional, bounded incoming-message notification candidates;
+  snapshots, history, replay, metadata/outgoing updates, tombstones and local
+  read positions suppress inappropriate alerts. Generic local alerts contain
+  no message previews and route only to the matching profile/generation.
+- Integrated AILocalNotificationCenter, live/alert preferences, Mac lifecycle,
+  and ENIL-style iPhone legacy keep-alives plus a single background assertion.
+  Expiration ends cleanly without renewal loops; late callbacks are invalidated.
+  The legacy private entitlement is packaged but OS acceptance is not claimed.
+- Native testing exposed VM clock skew; notification baselines now use stable
+  server snapshot timestamps rather than device time. Fixed a harness KVC error
+  and shortened clipped Settings text, then reran the native checks.
+- Passed Go race/vet/formatting, portable and C-to-Go SSE tests, sanitizers,
+  six-slice debug/release builds, both analyzer configurations and package checks.
+  Tiger PPC and Mavericks x86_64 passed SSE/core, production-facade notification
+  recorder/lifecycle tests, offline demo/Settings screenshots and toolbar
+  regressions. No final compiler warnings or analyzer diagnostics.
+- No iPhone available: background-policy harness cross-builds only. Native OS
+  banner display, actual phone residency/permissions/power, physical Mac
+  sleep/wake and live Messages/deployment remain deferred. No real imsg access,
+  sends/mutations, permanent services, permission/engine changes or pushes.
+
+See `docs/LIVE_UPDATES.md` for the contract and `docs/VALIDATION.md` for evidence
+and the exact native stages. Nothing was published.
+
 ## Offline management, health and guarded media follow-up
 
 - Separated persisted replica contact from upstream ingestion health; exposed

@@ -35,11 +35,14 @@ func TestSnapshotBridgeAndReplay(t *testing.T) {
 	if e != nil || len(first.Records) != 100 || !first.HasMore {
 		t.Fatal(first, e)
 	}
+	if _, err := time.Parse(time.RFC3339, first.ServerTime); err != nil {
+		t.Fatal("snapshot notification baseline", err)
+	}
 	if e = s.Apply([]Record{chat(206)}, 205, 206); e != nil {
 		t.Fatal(e)
 	}
 	second, e := s.Snapshot(first.Token, first.Offset)
-	if e != nil || len(second.Records) != 100 {
+	if e != nil || len(second.Records) != 100 || second.ServerTime != first.ServerTime {
 		t.Fatal(second, e)
 	}
 	again, e := s.Snapshot(first.Token, first.Offset)
